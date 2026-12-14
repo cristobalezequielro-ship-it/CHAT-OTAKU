@@ -24,13 +24,15 @@ jobs:
           p = 'android/app/src/main/AndroidManifest.xml'
           s = open(p).read()
           s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
-          s = s.replace('</activity>', '''    <intent-filter>
+          s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+                      <intent-filter>
                           <action android:name="android.intent.action.VIEW"/>
                           <category android:name="android.intent.category.DEFAULT"/>
                           <category android:name="android.intent.category.BROWSABLE"/>
                           <data android:scheme="com.chatotaku.app" android:host="login"/>
                       </intent-filter>
                   </activity>''', 1)
+          assert 'flutter_deeplinking_enabled' in s and 'com.chatotaku.app' in s
           open(p, 'w').write(s)
           PY
       - run: flutter pub get
