@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'main.dart';
+import 'marcos.dart';
 
 const plata = Color(0xFFE8ECF5);
 const gris = Color(0xFF9AA1B2);
@@ -275,7 +276,13 @@ class _BotonState extends State<Boton> {
 /// Foto de perfil con aro metálico
 class Avatar extends StatelessWidget {
   const Avatar(
-      {super.key, this.ruta, this.url, required this.color, this.radio = 20});
+      {super.key,
+      this.ruta,
+      this.url,
+      required this.color,
+      this.radio = 20,
+      this.marco = 'ninguno'});
+  final String marco;
   final String? ruta;
   final String? url;
   final Color color;
@@ -285,7 +292,7 @@ class Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final direccion =
         ruta != null ? db.storage.from('fotos').getPublicUrl(ruta!) : url;
-    return Container(
+    final foto = Container(
       padding: const EdgeInsets.all(2.5),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -302,5 +309,7 @@ class Avatar extends StatelessWidget {
             : null,
       ),
     );
+    if (marco == 'ninguno') return foto;
+    return MarcoAnimado(tipo: marco, radio: radio, child: foto);
   }
 }

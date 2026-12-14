@@ -1,0 +1,354 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
+
+import 'estilo.dart';
+import 'main.dart';
+
+class Diario extends StatefulWidget {
+  const Diario({super.key, required this.miId});
+  final String miId;
+
+  @override
+  State<Diario> createState() => _DiarioState();
+}
+
+class _DiarioState extends State<Diario> {
+  final clave = TextEditingController();
+  final nota = TextEditingController();
+  bool? tieneClave;
+  bool abierto = false;
+  bool ocupado = false;
+  bool fallo = false;
+  List<Map<String, dynamic>> entradas = [];
+
+  @override
+  void initState() {
+    super.initState();
+    revisar();
+  }
+
+  @override
+  void dispose() {
+    clave.dispose();
+    nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> revisar() async {
+    try {
+      final respuesta = await db.rpc('diario_tiene_clave');
+      if (mounted) {
+        setState(() {
+          tieneClave = respuesta == true;
+          fallo = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => fallo = true);
+    }
+  }
+
+  Future<void> hacer(Future<void> Function() accion) async {
+    if (ocupado) return;
+    setState(() => ocupado = true);
+    try {
+      await accion();
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => ocupado = false);
+  }
+
+  Future<void> entrar() => hacer(() async {
+        if (tieneClave == false) {
+          await db.rpc('crear_clave_diario', params: {'c': clave.text});
+          tieneClave = true;
+        }
+        final respuesta =
+            await db.rpc('abrir_diario', params: {'c': clave.text});
+        if (respuesta == 'ok') {
+          clave.clear();
+          abierto = true;
+          await cargar();
+        } else if (mounted) {
+          avisar(
+              context,
+              respuesta == 'espera'
+                  ? 'Demasiados intentos. Espera 5 minutos'
+                  : 'Contraseña incorrecta');
+        }
+      });
+
+  Future<void> cargar() async {
+    final filas =
+        await db.from('diario').select().order('id', ascending: false);
+    if (mounted) setState(() => entradas = filas);
+  }
+
+  Future<void> cerrar() => hacer(() async {
+        await db.rpc('cerrar_diario');
+        abierto = false;
+        entradas = [];
+      });
+
+  Future<void> guardarNota() => hacer(() async {
+        if (nota.text.trim().isEmpty) return;
+        await db.from('diario').insert({'nota': nota.text.trim()});
+        nota.clear();
+        await cargar();
+      });
+
+  Future<void> subir(bool video) => hacer(() async {
+        final selector = ImagePicker();
+        final archivo = video
+            ? await selector.pickVideo(source: ImageSource.gallery)
+            : await selector.pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 1280,
+                maxHeight: 1280,
+                imageQuality: 80);
+        if (archivo == null) return;
+        if (await archivo.length() > 20 * 1024 * 1024) {
+          throw 'El archivo pesa más de 20 MB';
+        }
+        final nombre = archivo.path.toLowerCase();
+        var extension = video ? 'mp4' : 'jpg';
+        var clase = video ? 'video/mp4' : 'image/jpeg';
+        if (nombre.endsWith('.png')) {
+          extension = 'png';
+          clase = 'image/png';
+        } else if (nombre.endsWith('.mov')) {
+          extension = 'mov';
+          clase = 'video/quicktime';
+        } else if (nombre.endsWith('.webm')) {
+          extension = 'webm';
+          clase = 'video/webm';
+        }
+        final ruta =
+            '${widget.miId}/${DateTime.now().millisecondsSinceEpoch}.$extension';
+        final bodega = db.storage.from('diario');
+        await bodega.uploadBinary(ruta, await archivo.readAsBytes(),
+            fileOptions: FileOptions(contentType: clase));
+        try {
+          await db.from('diario').insert({
+            'nota': nota.text.trim(),
+            'tipo': video ? 'video' : 'foto',
+            'archivo': ruta,
+          });
+        } catch (e) {
+          await bodega.remove([ruta]);
+          rethrow;
+        }
+        nota.clear();
+        await cargar();
+      });
+
+  Future<void> borrar(Map<String, dynamic> entrada) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('¿Borrar para siempre?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('No')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Borrar')),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+    await hacer(() async {
+      final ruta = entrada['archivo'] as String?;
+      if (ruta != null) await db.storage.from('diario').remove([ruta]);
+      await db.from('diario').delete().eq('id', entrada['id'] as int);
+      await cargar();
+    });
+  }
+
+  Future<void> verArchivo(Map<String, dynamic> entrada) => hacer(() async {
+        final direccion = await db.storage
+            .from('diario')
+            .createSignedUrl(entrada['archivo'] as String, 600);
+        if (!mounted) return;
+        abrir<void>(context,
+            Visor(direccion: direccion, video: entrada['tipo'] == 'video'));
+      });
+
+  Widget candado() {
+    final nueva = tieneClave == false;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(children: [
+          const Sigilo(ancho: 260, alto: 170, semilla: 41, puas: 8),
+          const SizedBox(height: 16),
+          Text(
+              nueva
+                  ? 'Crea la contraseña de tu diario'
+                  : 'Tu diario está cerrado',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: plata, letterSpacing: 2)),
+          const SizedBox(height: 16),
+          TextField(
+            controller: clave,
+            obscureText: true,
+            onSubmitted: (_) => entrar(),
+            decoration: const InputDecoration(
+                labelText: 'Contraseña', border: OutlineInputBorder()),
+          ),
+          const SizedBox(height: 16),
+          Boton(nueva ? 'Crear' : 'Abrir', ocupado ? null : entrar,
+              icono: Icons.lock_open),
+        ]),
+      ),
+    );
+  }
+
+  Widget paginas() {
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      TextField(
+        controller: nota,
+        maxLength: 2000,
+        minLines: 2,
+        maxLines: 6,
+        decoration: const InputDecoration(
+            hintText: '¿Qué pasó hoy?', border: OutlineInputBorder()),
+      ),
+      Row(children: [
+        IconButton(
+            tooltip: 'Subir foto',
+            onPressed: ocupado ? null : () => subir(false),
+            icon: const Icon(Icons.photo)),
+        IconButton(
+            tooltip: 'Subir video',
+            onPressed: ocupado ? null : () => subir(true),
+            icon: const Icon(Icons.videocam)),
+        const Spacer(),
+        TextButton.icon(
+            onPressed: ocupado ? null : guardarNota,
+            icon: const Icon(Icons.save),
+            label: const Text('Guardar nota')),
+      ]),
+      if (ocupado) const LinearProgressIndicator(),
+      for (final e in entradas)
+        Card(
+          color: const Color(0xCC15141C),
+          child: ListTile(
+            leading: Icon(
+              e['tipo'] == 'video'
+                  ? Icons.play_circle
+                  : e['tipo'] == 'foto'
+                      ? Icons.image
+                      : Icons.notes,
+              color: morado,
+            ),
+            title: Text((e['nota'] as String).isEmpty
+                ? (e['tipo'] == 'video' ? 'Video' : 'Foto')
+                : e['nota'] as String),
+            subtitle: Text(MaterialLocalizations.of(context).formatMediumDate(
+                DateTime.parse(e['creado'] as String).toLocal())),
+            onTap: e['archivo'] == null ? null : () => verArchivo(e),
+            trailing: IconButton(
+                onPressed: () => borrar(e),
+                icon: const Icon(Icons.delete_outline)),
+          ),
+        ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget cuerpo;
+    if (fallo) {
+      cuerpo = Center(
+          child: TextButton(
+              onPressed: revisar,
+              child: const Text('No se pudo cargar. Reintentar')));
+    } else if (tieneClave == null) {
+      cuerpo = const Center(child: CircularProgressIndicator());
+    } else {
+      cuerpo = abierto ? paginas() : candado();
+    }
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: const Text('MI DIARIO', style: TextStyle(letterSpacing: 5)),
+        actions: [
+          if (abierto)
+            IconButton(
+                tooltip: 'Cerrar diario',
+                onPressed: cerrar,
+                icon: const Icon(Icons.lock)),
+        ],
+      ),
+      body: cuerpo,
+    );
+  }
+}
+
+class Visor extends StatefulWidget {
+  const Visor({super.key, required this.direccion, required this.video});
+  final String direccion;
+  final bool video;
+
+  @override
+  State<Visor> createState() => _VisorState();
+}
+
+class _VisorState extends State<Visor> {
+  VideoPlayerController? control;
+  bool fallo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.video) preparar();
+  }
+
+  Future<void> preparar() async {
+    final nuevo =
+        VideoPlayerController.networkUrl(Uri.parse(widget.direccion));
+    control = nuevo;
+    try {
+      await nuevo.initialize();
+      await nuevo.play();
+    } catch (e) {
+      fallo = true;
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    control?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = control;
+    Widget cuerpo;
+    if (!widget.video) {
+      cuerpo = InteractiveViewer(child: Image.network(widget.direccion));
+    } else if (fallo) {
+      cuerpo = const Text('No se pudo reproducir el video');
+    } else if (c == null || !c.value.isInitialized) {
+      cuerpo = const CircularProgressIndicator();
+    } else {
+      cuerpo = GestureDetector(
+        onTap: () =>
+            setState(() => c.value.isPlaying ? c.pause() : c.play()),
+        child:
+            AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: Colors.transparent),
+      body: Center(child: cuerpo),
+    );
+  }
+}

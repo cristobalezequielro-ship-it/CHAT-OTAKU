@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat.dart';
+import 'diario.dart';
 import 'estilo.dart';
 import 'perfil.dart';
 
@@ -118,12 +119,18 @@ class Principal extends StatefulWidget {
 class _PrincipalState extends State<Principal> {
   int pestana = 0;
   int visitas = 0;
+  int visitasDiario = 0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: pestana, children: [
         Chat(usuario: widget.usuario),
+        visitasDiario == 0
+            ? const SizedBox()
+            : Diario(
+                key: ValueKey('diario$visitasDiario'),
+                miId: widget.usuario.id),
         VerPerfil(
             key: ValueKey(visitas),
             id: widget.usuario.id,
@@ -135,12 +142,19 @@ class _PrincipalState extends State<Principal> {
         onDestinationSelected: (i) {
           FocusScope.of(context).unfocus();
           setState(() {
+            // Al salir del diario se vuelve a cerrar
+            if (pestana == 1 && i != 1) {
+              db.rpc('cerrar_diario').then((_) {}, onError: (_) {});
+              visitasDiario++;
+            }
+            if (i == 1 && visitasDiario == 0) visitasDiario = 1;
             pestana = i;
-            if (i == 1) visitas++;
+            if (i == 2) visitas++;
           });
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.forum), label: 'Chat'),
+          NavigationDestination(icon: Icon(Icons.lock), label: 'Diario'),
           NavigationDestination(icon: Icon(Icons.person), label: 'Mi perfil'),
         ],
       ),

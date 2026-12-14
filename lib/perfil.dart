@@ -4,8 +4,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'estilo.dart';
 import 'main.dart';
+import 'marcos.dart';
 
 const generos = ['Hombre', 'Mujer', 'Otro', 'Prefiero no decir'];
+const motivosPerfil = [
+  'Acoso',
+  'Contenido sexual o porno',
+  'Insultos',
+  'Spam',
+  'Nombre o foto ofensiva',
+  'Abuso infantil o zoofilia',
+];
 
 /// El perfil tal como lo ven las demás personas
 class VerPerfil extends StatefulWidget {
@@ -92,6 +101,35 @@ class _VerPerfilState extends State<VerPerfil> {
     }
   }
 
+  Future<void> reportar() async {
+    final motivo = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => SimpleDialog(
+        title: const Text('¿Por qué reportas este perfil?'),
+        children: [
+          for (final m in motivosPerfil)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogo, m),
+              child: Text(m),
+            ),
+        ],
+      ),
+    );
+    if (motivo == null) return;
+    try {
+      await db
+          .from('reportes_perfil')
+          .insert({'reportado': widget.id, 'motivo': motivo});
+      if (mounted) avisar(context, 'Reporte enviado');
+      await cargar();
+    } catch (e) {
+      if (!mounted) return;
+      final repetido = e is PostgrestException && e.code == '23505';
+      avisar(context,
+          repetido ? 'Ya habías reportado este perfil' : textoError(e));
+    }
+  }
+
   Widget contenido() {
     if (cargando) return const Center(child: CircularProgressIndicator());
     if (fallo) {
@@ -134,7 +172,8 @@ class _VerPerfilState extends State<VerPerfil> {
                 ruta: p['foto'] as String?,
                 url: fotoGoogle,
                 color: color,
-                radio: 54),
+                radio: 54,
+                marco: p['marco'] as String? ?? 'ninguno'),
           ),
         ]),
       ),
@@ -162,6 +201,11 @@ class _VerPerfilState extends State<VerPerfil> {
           icono: sigo ? Icons.star : Icons.star_border,
         ),
         const SizedBox(height: 12),
+        TextButton.icon(
+          onPressed: reportar,
+          icon: const Icon(Icons.flag),
+          label: const Text('Reportar perfil'),
+        ),
         TextButton.icon(
           onPressed: () => bloquear(nombre),
           icon: const Icon(Icons.block),
@@ -207,6 +251,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String? rutaFoto;
   DateTime? nacimiento;
   Color color = plata;
+  String marco = 'ninguno';
+  int estrellas = 0;
   bool nuevo = true;
   bool cargando = true;
   bool fallo = false;
@@ -245,6 +291,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         descripcion.text = fila['descripcion'] as String? ?? '';
         genero = fila['genero'] as String? ?? genero;
         rutaFoto = fila['foto'] as String?;
+        marco = fila['marco'] as String? ?? 'ninguno';
+        estrellas = (fila['estrellas'] as num).toInt();
       }
     } catch (e) {
       fallo = true;
@@ -274,6 +322,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'nombre': nombre.text.trim(),
         'descripcion': descripcion.text.trim(),
         'genero': genero,
+        'marco': marco,
       };
       if (nuevo) {
         await db.from('perfiles').insert({
@@ -328,7 +377,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
     return ListView(padding: const EdgeInsets.all(24), children: [
       Center(
           child: Avatar(
-              ruta: rutaFoto, url: fotoGoogle, color: color, radio: 54)),
+              ruta: rutaFoto,
+              url: fotoGoogle,
+              color: color,
+              radio: 54,
+              marco: marco)),
       TextButton.icon(
         onPressed: subiendo ? null : cambiarFoto,
         icon: const Icon(Icons.photo_camera),
@@ -366,7 +419,44 @@ class _EditarPerfilState extends State<EditarPerfil> {
         const Text('Revísala bien, después no se puede cambiar.',
             textAlign: TextAlign.center, style: TextStyle(color: gris)),
       ],
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
+      Text('Marcos exclusivos  ·  tienes $estrellas ★',
+          style: const TextStyle(color: gris)),
+      Wrap(alignment: WrapAlignment.center, children: [
+        for (final m in marcos.entries)
+          GestureDetector(
+            onTap: () {
+              if (estrellas >= m.value) {
+                setState(() => marco = m.key);
+              } else {
+                avisar(context, 'Se desbloquea con ${m.value} ★');
+              }
+            },
+            child: Container(
+              width: 100,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: marco == m.key ? morado : Colors.transparent),
+              ),
+              child: Column(children: [
+                SizedBox(
+                  height: 70,
+                  child: Stack(alignment: Alignment.center, children: [
+                    Avatar(color: color, radio: 22, marco: m.key),
+                    if (estrellas < m.value)
+                      const Icon(Icons.lock, color: Colors.white),
+                  ]),
+                ),
+                Text(
+                    estrellas >= m.value ? m.key : '${m.key} ${m.value}★',
+                    style: const TextStyle(fontSize: 11, color: gris)),
+              ]),
+            ),
+          ),
+      ]),
+      const SizedBox(height: 16),
       Boton('Guardar', guardando ? null : guardar),
       const SizedBox(height: 16),
       const Text('v$version',

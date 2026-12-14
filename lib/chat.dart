@@ -349,7 +349,10 @@ class _ChatState extends State<Chat> {
                 GestureDetector(
                   onTap: () => verPerfil(m['autor'] as String),
                   child: Avatar(
-                      ruta: m['foto'] as String?, color: color, radio: 16),
+                      ruta: m['foto'] as String?,
+                      color: color,
+                      radio: 16,
+                      marco: m['marco'] as String? ?? 'ninguno'),
                 ),
                 const SizedBox(width: 8),
               ],
