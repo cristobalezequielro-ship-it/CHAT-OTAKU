@@ -36,10 +36,10 @@ jobs:
           open(p, 'w').write(s)
           PY
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=VERSION=0.1.${{ github.run_number }}
       - name: Publicar APK para descargar
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk chat-otaku.apk
-          gh release create "v0.1.${{ github.run_number }}" chat-otaku.apk --title "Chat Otaku v0.1.${{ github.run_number }}" --notes "Versión de prueba"
+          cp build/app/outputs/flutter-apk/app-release.apk "chat-otaku-v0.1.${{ github.run_number }}.apk"
+          gh release create "v0.1.${{ github.run_number }}" "chat-otaku-v0.1.${{ github.run_number }}.apk" --title "Chat Otaku v0.1.${{ github.run_number }}" --notes "Versión de prueba"

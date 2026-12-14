@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,9 +14,25 @@ const colores = [0xFFE8ECF5, 0xFFA98BEA, 0xFF6F4FB8, 0xFFA3263F, 0xFF5D6678];
 
 SupabaseClient get db => Supabase.instance.client;
 
+const version = String.fromEnvironment('VERSION', defaultValue: 'local');
+final regresoRecibido = ValueNotifier<String>('sin regreso de Google');
+
+// Solo muestra los nombres de los datos, nunca los códigos
+void anotarRegreso(Uri enlace) {
+  final datos = {...enlace.queryParameters};
+  if (enlace.fragment.isNotEmpty) {
+    datos.addAll(Uri.splitQueryString(enlace.fragment));
+  }
+  final error = datos['error_description'];
+  regresoRecibido.value = 'regreso: ${enlace.scheme}://${enlace.host}\n'
+      'datos: ${datos.keys.join(', ')}'
+      '${error == null ? '' : '\n$error'}';
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: urlProyecto, anonKey: clavePublica);
+  AppLinks().uriLinkStream.listen(anotarRegreso);
   runApp(const App());
 }
 
@@ -150,6 +167,13 @@ class Inicio extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: Color(0xFFFF8095))),
               ],
+              const SizedBox(height: 24),
+              ValueListenableBuilder<String>(
+                valueListenable: regresoRecibido,
+                builder: (_, texto, __) => SelectableText('v$version\n$texto',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: gris, fontSize: 12)),
+              ),
             ]),
           ),
         ),
