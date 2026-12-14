@@ -118,7 +118,7 @@ class _VerPerfilState extends State<VerPerfil> {
     final descripcion = p['descripcion'] as String;
     final sigo = p['la_sigo'] as bool;
     final fotoGoogle =
-        mio ? widget.usuario.userMetadata?['avatar_url'] as String? : null;
+        mio ? (widget.usuario.userMetadata?['avatar_url'] as String?) : null;
     return ListView(padding: const EdgeInsets.all(24), children: [
       SizedBox(
         height: 210,
