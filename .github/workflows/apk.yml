@@ -2,6 +2,8 @@ name: Crear APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -33,7 +35,9 @@ jobs:
           PY
       - run: flutter pub get
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chat-otaku-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Publicar APK para descargar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk chat-otaku.apk
+          gh release create "v0.1.${{ github.run_number }}" chat-otaku.apk --title "Chat Otaku v0.1.${{ github.run_number }}" --notes "Versión de prueba"
