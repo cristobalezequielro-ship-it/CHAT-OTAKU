@@ -47,10 +47,10 @@ class App extends StatelessWidget {
       ),
       home: StreamBuilder<AuthState>(
         stream: db.auth.onAuthStateChange,
-        builder: (context, _) {
+        builder: (context, estado) {
           final sesion = db.auth.currentSession;
           return sesion == null
-              ? const Inicio()
+              ? Inicio(error: estado.error?.toString())
               : Perfil(key: ValueKey(sesion.user.id), usuario: sesion.user);
         },
       ),
@@ -115,7 +115,8 @@ class Boton extends StatelessWidget {
 }
 
 class Inicio extends StatelessWidget {
-  const Inicio({super.key});
+  const Inicio({super.key, this.error});
+  final String? error;
 
   Future<void> entrar(BuildContext context) async {
     try {
@@ -143,6 +144,12 @@ class Inicio extends StatelessWidget {
                   style: TextStyle(color: gris, letterSpacing: 2)),
               const SizedBox(height: 32),
               Boton('Entrar con Google', () => entrar(context)),
+              if (error != null) ...[
+                const SizedBox(height: 24),
+                SelectableText('No se pudo entrar:\n$error',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFFFF8095))),
+              ],
             ]),
           ),
         ),
