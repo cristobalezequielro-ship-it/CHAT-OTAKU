@@ -1,0 +1,14 @@
+name: chat_otaku
+description: Chat Otaku Radio
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  supabase_flutter: ^2.8.0
+flutter:
+  uses-material-design: true
