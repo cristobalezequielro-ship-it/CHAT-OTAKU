@@ -1,7 +1,7 @@
 import 'dart:math';
-import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const urlProyecto = 'https://ftadildzufairflfofqg.supabase.co';
@@ -10,29 +10,16 @@ const regreso = 'com.chatotaku.app://login';
 
 const plata = Color(0xFFE8ECF5);
 const gris = Color(0xFF9AA1B2);
+const generos = ['Hombre', 'Mujer', 'Otro', 'Prefiero no decir'];
 const colores = [0xFFE8ECF5, 0xFFA98BEA, 0xFF6F4FB8, 0xFFA3263F, 0xFF5D6678];
 
 SupabaseClient get db => Supabase.instance.client;
 
 const version = String.fromEnvironment('VERSION', defaultValue: 'local');
-final regresoRecibido = ValueNotifier<String>('sin regreso de Google');
-
-// Solo muestra los nombres de los datos, nunca los códigos
-void anotarRegreso(Uri enlace) {
-  final datos = {...enlace.queryParameters};
-  if (enlace.fragment.isNotEmpty) {
-    datos.addAll(Uri.splitQueryString(enlace.fragment));
-  }
-  final error = datos['error_description'];
-  regresoRecibido.value = 'regreso: ${enlace.scheme}://${enlace.host}\n'
-      'datos: ${datos.keys.join(', ')}'
-      '${error == null ? '' : '\n$error'}';
-}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: urlProyecto, anonKey: clavePublica);
-  AppLinks().uriLinkStream.listen(anotarRegreso);
   runApp(const App());
 }
 
@@ -168,12 +155,8 @@ class Inicio extends StatelessWidget {
                     style: const TextStyle(color: Color(0xFFFF8095))),
               ],
               const SizedBox(height: 24),
-              ValueListenableBuilder<String>(
-                valueListenable: regresoRecibido,
-                builder: (_, texto, __) => SelectableText('v$version\n$texto',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: gris, fontSize: 12)),
-              ),
+              const Text('v$version',
+                  style: TextStyle(color: gris, fontSize: 12)),
             ]),
           ),
         ),
@@ -192,6 +175,10 @@ class Perfil extends StatefulWidget {
 
 class _PerfilState extends State<Perfil> {
   final nombre = TextEditingController();
+  final descripcion = TextEditingController();
+  String genero = 'Prefiero no decir';
+  String? rutaFoto;
+  bool subiendo = false;
   DateTime? nacimiento;
   int color = colores.first;
   int estrellas = 0;
@@ -209,6 +196,7 @@ class _PerfilState extends State<Perfil> {
   @override
   void dispose() {
     nombre.dispose();
+    descripcion.dispose();
     super.dispose();
   }
 
@@ -229,6 +217,9 @@ class _PerfilState extends State<Perfil> {
         nacimiento = DateTime.parse(fila['nacimiento'] as String);
         color = (fila['color'] as num).toInt();
         estrellas = (fila['estrellas'] as num).toInt();
+        descripcion.text = fila['descripcion'] as String? ?? '';
+        genero = fila['genero'] as String? ?? genero;
+        rutaFoto = fila['foto'] as String?;
       }
     } catch (e) {
       fallo = true;
@@ -254,14 +245,19 @@ class _PerfilState extends State<Perfil> {
     }
     setState(() => guardando = true);
     try {
-      final datos = {'nombre': nombre.text.trim(), 'color': color};
+      final datos = {
+        'nombre': nombre.text.trim(),
+        'color': color,
+        'descripcion': descripcion.text.trim(),
+        'genero': genero,
+      };
       if (nuevo) {
         await db.from('perfiles').insert({
           ...datos,
           'id': widget.usuario.id,
           'nacimiento': nacimiento!.toIso8601String().substring(0, 10),
         });
-        nuevo = false;
+        if (mounted) setState(() => nuevo = false);
       } else {
         await db.from('perfiles').update(datos).eq('id', widget.usuario.id);
       }
@@ -270,6 +266,39 @@ class _PerfilState extends State<Perfil> {
       if (mounted) avisar(context, 'No se pudo guardar: $e');
     }
     if (mounted) setState(() => guardando = false);
+  }
+
+  Future<void> cambiarFoto() async {
+    if (nuevo) {
+      avisar(context, 'Primero guarda tu perfil y después pon tu foto');
+      return;
+    }
+    setState(() => subiendo = true);
+    try {
+      final imagen = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 512,
+          maxHeight: 512,
+          imageQuality: 80);
+      if (imagen != null) {
+        final png = imagen.path.toLowerCase().endsWith('.png');
+        final ruta = '${widget.usuario.id}/'
+            '${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
+        final fotos = db.storage.from('fotos');
+        await fotos.uploadBinary(ruta, await imagen.readAsBytes(),
+            fileOptions:
+                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
+        await db
+            .from('perfiles')
+            .update({'foto': ruta}).eq('id', widget.usuario.id);
+        final anterior = rutaFoto;
+        if (mounted) setState(() => rutaFoto = ruta);
+        if (anterior != null) await fotos.remove([anterior]);
+      }
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo cambiar la foto: $e');
+    }
+    if (mounted) setState(() => subiendo = false);
   }
 
   @override
@@ -291,7 +320,9 @@ class _PerfilState extends State<Perfil> {
         ),
       );
     }
-    final foto = widget.usuario.userMetadata?['avatar_url'] as String?;
+    final foto = rutaFoto == null
+        ? widget.usuario.userMetadata?['avatar_url'] as String?
+        : db.storage.from('fotos').getPublicUrl(rutaFoto!);
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -321,6 +352,11 @@ class _PerfilState extends State<Perfil> {
             ),
           ),
         ),
+        TextButton.icon(
+          onPressed: subiendo ? null : cambiarFoto,
+          icon: const Icon(Icons.photo_camera),
+          label: Text(subiendo ? 'Subiendo...' : 'Cambiar foto'),
+        ),
         Text('★ $estrellas estrellas',
             textAlign: TextAlign.center, style: const TextStyle(color: gris)),
         const SizedBox(height: 16),
@@ -329,6 +365,23 @@ class _PerfilState extends State<Perfil> {
           maxLength: 24,
           decoration: const InputDecoration(labelText: 'Tu nombre'),
         ),
+        TextField(
+          controller: descripcion,
+          maxLength: 200,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Descripción'),
+        ),
+        const Text('Género', style: TextStyle(color: gris)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          for (final g in generos)
+            ChoiceChip(
+              label: Text(g),
+              selected: genero == g,
+              onSelected: (_) => setState(() => genero = g),
+            ),
+        ]),
+        const SizedBox(height: 16),
         if (nuevo) ...[
           OutlinedButton(
             onPressed: elegirFecha,
@@ -356,6 +409,10 @@ class _PerfilState extends State<Perfil> {
         ]),
         const SizedBox(height: 32),
         Boton('Guardar', guardando ? null : guardar),
+        const SizedBox(height: 16),
+        const Text('v$version',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: gris, fontSize: 12)),
       ]),
     );
   }
