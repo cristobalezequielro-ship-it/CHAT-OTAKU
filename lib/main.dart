@@ -4,6 +4,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'chat.dart';
+
 const urlProyecto = 'https://ftadildzufairflfofqg.supabase.co';
 const clavePublica = 'sb_publishable_WrSiiN3Ny4lBPYemUbSNSQ_jlujrQtu';
 const regreso = 'com.chatotaku.app://login';
@@ -55,7 +57,7 @@ class App extends StatelessWidget {
           final sesion = db.auth.currentSession;
           return sesion == null
               ? Inicio(error: estado.error?.toString())
-              : Perfil(key: ValueKey(sesion.user.id), usuario: sesion.user);
+              : Principal(key: ValueKey(sesion.user.id), usuario: sesion.user);
         },
       ),
     );
