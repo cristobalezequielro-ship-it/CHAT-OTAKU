@@ -321,7 +321,7 @@ class _PerfilState extends State<Perfil> {
       );
     }
     final foto = rutaFoto == null
-        ? widget.usuario.userMetadata?['avatar_url'] as String?
+        ? (widget.usuario.userMetadata?['avatar_url'] as String?)
         : db.storage.from('fotos').getPublicUrl(rutaFoto!);
     return Scaffold(
       appBar: AppBar(
