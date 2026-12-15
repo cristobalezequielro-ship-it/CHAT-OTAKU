@@ -173,7 +173,8 @@ class PintorLogo extends CustomPainter {
         ).createShader(area),
     );
     // Destello que recorre el metal
-    final x = -260 + 780 * min(1.0, t / 0.65);
+    final double avance = min(1.0, t / 0.65);
+    final x = -260.0 + 780.0 * avance;
     canvas.drawPath(
       forma,
       Paint()
