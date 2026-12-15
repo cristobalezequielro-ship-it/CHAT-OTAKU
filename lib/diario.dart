@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
@@ -31,6 +32,8 @@ class _DiarioState extends State<Diario> {
 
   @override
   void dispose() {
+    // Al salir del diario se vuelve a cerrar
+    db.rpc('cerrar_diario').then((_) {}, onError: (_) {});
     clave.dispose();
     nota.dispose();
     super.dispose();
@@ -62,6 +65,10 @@ class _DiarioState extends State<Diario> {
   }
 
   Future<void> entrar() => hacer(() async {
+        if (clave.text.length != 4) {
+          avisar(context, 'La contraseña son 4 números');
+          return;
+        }
         if (tieneClave == false) {
           await db.rpc('crear_clave_diario', params: {'c': clave.text});
           tieneClave = true;
@@ -184,21 +191,26 @@ class _DiarioState extends State<Diario> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(children: [
-          const Sigilo(ancho: 260, alto: 170, semilla: 41, puas: 8),
+          const LogoTribal(lado: 170),
           const SizedBox(height: 16),
           Text(
               nueva
-                  ? 'Crea la contraseña de tu diario'
+                  ? 'Crea tu contraseña de 4 números'
                   : 'Tu diario está cerrado',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: plata, letterSpacing: 2)),
+              style: titulo(20)),
           const SizedBox(height: 16),
           TextField(
             controller: clave,
             obscureText: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 4,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 28, letterSpacing: 16),
             onSubmitted: (_) => entrar(),
             decoration: const InputDecoration(
-                labelText: 'Contraseña', border: OutlineInputBorder()),
+                counterText: '', border: OutlineInputBorder()),
           ),
           const SizedBox(height: 16),
           Boton(nueva ? 'Crear' : 'Abrir', ocupado ? null : entrar,
@@ -236,7 +248,7 @@ class _DiarioState extends State<Diario> {
       if (ocupado) const LinearProgressIndicator(),
       for (final e in entradas)
         Card(
-          color: const Color(0xCC15141C),
+          color: tema.carta,
           child: ListTile(
             leading: Icon(
               e['tipo'] == 'video'
@@ -274,17 +286,13 @@ class _DiarioState extends State<Diario> {
       cuerpo = abierto ? paginas() : candado();
     }
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('MI DIARIO', style: TextStyle(letterSpacing: 5)),
-        actions: [
-          if (abierto)
-            IconButton(
-                tooltip: 'Cerrar diario',
-                onPressed: cerrar,
-                icon: const Icon(Icons.lock)),
-        ],
-      ),
+      appBar: barra('Mi diario', acciones: [
+        if (abierto)
+          IconButton(
+              tooltip: 'Cerrar diario',
+              onPressed: cerrar,
+              icon: const Icon(Icons.lock)),
+      ]),
       body: cuerpo,
     );
   }

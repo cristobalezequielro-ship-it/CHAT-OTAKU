@@ -57,22 +57,17 @@ class _AvisosState extends State<Avisos> {
   Widget build(BuildContext context) {
     final filas = lista;
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title:
-            const Text('NOTIFICACIONES', style: TextStyle(letterSpacing: 3)),
-        actions: [
-          IconButton(
-            tooltip: 'Configurar',
-            onPressed: () => abrir<void>(context, const AjustesAvisos()),
-            icon: const Icon(Icons.tune),
-          ),
-        ],
-      ),
+      appBar: barra('Notificaciones', acciones: [
+        IconButton(
+          tooltip: 'Configurar',
+          onPressed: () => abrir<void>(context, const AjustesAvisos()),
+          icon: const Icon(Icons.tune),
+        ),
+      ]),
       body: filas == null
           ? const Center(child: CircularProgressIndicator())
           : filas.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text('Todavía no tienes notificaciones',
                       style: TextStyle(color: gris)))
               : ListView(children: [
@@ -139,10 +134,7 @@ class _AjustesAvisosState extends State<AjustesAvisos> {
   Widget build(BuildContext context) {
     final a = ajustes;
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('AVISARME', style: TextStyle(letterSpacing: 4)),
-      ),
+      appBar: barra('Avisarme'),
       body: a == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(children: [

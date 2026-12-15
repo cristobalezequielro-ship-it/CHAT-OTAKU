@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'marcos.dart';
+import 'privados.dart';
 
 const generos = ['Hombre', 'Mujer', 'Otro', 'Prefiero no decir'];
 const motivosPerfil = [
@@ -157,81 +159,173 @@ class _VerPerfilState extends State<VerPerfil> {
     final sigo = p['la_sigo'] as bool;
     final fotoGoogle =
         mio ? (widget.usuario.userMetadata?['avatar_url'] as String?) : null;
-    return ListView(padding: const EdgeInsets.all(24), children: [
+    final edad = p['edad'] as int?;
+    final foto = p['foto'] as String?;
+    final portada =
+        foto != null ? db.storage.from('fotos').getPublicUrl(foto) : fotoGoogle;
+    return ListView(children: [
       SizedBox(
-        height: 210,
-        child: Stack(alignment: Alignment.center, children: [
-          const Sigilo(ancho: 310, alto: 200, semilla: 23, puas: 8),
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0.6, end: 1),
-            duration: const Duration(milliseconds: 500),
-            curve: Curves.easeOutBack,
-            builder: (_, escala, hijo) =>
-                Transform.scale(scale: escala, child: hijo),
-            child: Avatar(
-                ruta: p['foto'] as String?,
-                url: fotoGoogle,
-                color: color,
-                radio: 54,
-                marco: p['marco'] as String? ?? 'ninguno'),
-          ),
+        height: 320,
+        child: Esquinas(
+          child: Stack(fit: StackFit.expand, children: [
+            if (portada != null)
+              Image.network(portada,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox())
+            else
+              const Center(child: LogoTribal(lado: 180)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xE6000000)],
+                  stops: [0.35, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 12,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Avatar(
+                      ruta: foto,
+                      url: fotoGoogle,
+                      color: color,
+                      radio: 30,
+                      marco: p['marco'] as String? ?? 'ninguno'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(nombre,
+                            style: titulo(26).copyWith(color: Colors.white)),
+                        Text(
+                            [
+                              if (edad != null) '$edad años',
+                              if (genero != 'Prefiero no decir') genero,
+                            ].join(' · '),
+                            style: const TextStyle(color: Colors.white70)),
+                      ],
+                    ),
+                  ),
+                  Estrella(
+                    cuantas: (p['estrellas'] as num).toInt(),
+                    encendida: mio || sigo,
+                    alTocar:
+                        mio || ocupado ? null : () => estrella(sigo),
+                  ),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(children: [
+          if (descripcion.isNotEmpty) ...[
+            Text(descripcion,
+                textAlign: TextAlign.center, style: TextStyle(color: plata)),
+            const SizedBox(height: 20),
+          ],
+          const Separador(),
+          const SizedBox(height: 20),
+          if (mio) ...[
+            Boton('Mi diario', () => abrir<void>(context, Diario(miId: widget.id)),
+                icono: Icons.lock),
+            const SizedBox(height: 12),
+            Boton('Editar perfil', editar, icono: Icons.edit),
+            const SizedBox(height: 12),
+            Boton('Elegir estilo',
+                () => abrir<void>(context, const ElegirEstilo()),
+                icono: Icons.palette),
+          ] else ...[
+            Boton(
+                'Mensaje privado',
+                () => abrir<void>(
+                    context,
+                    ChatPrivado(
+                        usuario: widget.usuario,
+                        otro: widget.id,
+                        nombre: nombre)),
+                icono: Icons.mail),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: reportar,
+              icon: const Icon(Icons.flag),
+              label: const Text('Reportar perfil'),
+            ),
+            TextButton.icon(
+              onPressed: () => bloquear(nombre),
+              icon: const Icon(Icons.block),
+              label: const Text('Bloquear'),
+            ),
+          ],
         ]),
       ),
-      Text(nombre,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-              fontSize: 22, letterSpacing: 3, color: plata)),
-      const SizedBox(height: 4),
-      Text(
-          '★ ${p['estrellas']} estrellas'
-          '${genero == 'Prefiero no decir' ? '' : '  ·  $genero'}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: gris)),
-      if (descripcion.isNotEmpty) ...[
-        const SizedBox(height: 16),
-        Text(descripcion, textAlign: TextAlign.center),
-      ],
-      const SizedBox(height: 32),
-      if (mio)
-        Boton('Editar perfil', editar, icono: Icons.edit)
-      else ...[
-        Boton(
-          sigo ? 'Siguiendo · quitar estrella' : 'Dar estrella y seguir',
-          ocupado ? null : () => estrella(sigo),
-          icono: sigo ? Icons.star : Icons.star_border,
-        ),
-        const SizedBox(height: 12),
-        TextButton.icon(
-          onPressed: reportar,
-          icon: const Icon(Icons.flag),
-          label: const Text('Reportar perfil'),
-        ),
-        TextButton.icon(
-          onPressed: () => bloquear(nombre),
-          icon: const Icon(Icons.block),
-          label: const Text('Bloquear'),
-        ),
-      ],
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(mio ? 'MI PERFIL' : 'PERFIL',
-            style: const TextStyle(letterSpacing: 5)),
-        actions: [
-          if (mio)
-            IconButton(
-              tooltip: 'Cerrar sesión',
-              onPressed: () => db.auth.signOut(),
-              icon: const Icon(Icons.logout),
-            ),
-        ],
-      ),
+      appBar: barra(mio ? 'Mi perfil' : 'Perfil', acciones: [
+        if (mio)
+          IconButton(
+            tooltip: 'Cerrar sesión',
+            onPressed: () => db.auth.signOut(),
+            icon: const Icon(Icons.logout),
+          ),
+      ]),
       body: contenido(),
+    );
+  }
+}
+
+/// La estrella de seguir: se ilumina cuando sigues a alguien
+class Estrella extends StatelessWidget {
+  const Estrella(
+      {super.key,
+      required this.cuantas,
+      required this.encendida,
+      this.alTocar});
+  final int cuantas;
+  final bool encendida;
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    const oro = Color(0xFFFFD76A);
+    return GestureDetector(
+      onTap: alTocar,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TweenAnimationBuilder<double>(
+          key: ValueKey(encendida),
+          tween: Tween(begin: 0.5, end: 1),
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.elasticOut,
+          builder: (_, escala, hijo) =>
+              Transform.scale(scale: escala, child: hijo),
+          child: Icon(
+            encendida ? Icons.star_rounded : Icons.star_outline_rounded,
+            size: 46,
+            color: encendida ? oro : Colors.white70,
+            shadows: encendida
+                ? const [
+                    Shadow(color: oro, blurRadius: 18),
+                    Shadow(color: Colors.white, blurRadius: 4),
+                  ]
+                : null,
+          ),
+        ),
+        Text('$cuantas', style: const TextStyle(color: Colors.white)),
+      ]),
     );
   }
 }
@@ -250,10 +344,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String genero = 'Prefiero no decir';
   String? rutaFoto;
   DateTime? nacimiento;
-  Color color = plata;
+  Color color = const Color(0xFFDCD9D4);
   String marco = 'ninguno';
   int estrellas = 0;
   bool nuevo = true;
+  bool privados = true;
   bool cargando = true;
   bool fallo = false;
   bool guardando = false;
@@ -292,6 +387,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         genero = fila['genero'] as String? ?? genero;
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
+        privados = fila['privados'] as bool? ?? true;
         estrellas = (fila['estrellas'] as num).toInt();
       }
     } catch (e) {
@@ -323,6 +419,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'descripcion': descripcion.text.trim(),
         'genero': genero,
         'marco': marco,
+        'privados': privados,
       };
       if (nuevo) {
         await db.from('perfiles').insert({
@@ -398,7 +495,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         maxLines: 3,
         decoration: const InputDecoration(labelText: 'Descripción'),
       ),
-      const Text('Género', style: TextStyle(color: gris)),
+      Text('Género', style: TextStyle(color: gris)),
       const SizedBox(height: 8),
       Wrap(spacing: 8, children: [
         for (final g in generos)
@@ -408,6 +505,12 @@ class _EditarPerfilState extends State<EditarPerfil> {
             onSelected: (_) => setState(() => genero = g),
           ),
       ]),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Permitir mensajes privados'),
+        value: privados,
+        onChanged: (v) => setState(() => privados = v),
+      ),
       const SizedBox(height: 16),
       if (nuevo) ...[
         OutlinedButton(
@@ -416,12 +519,12 @@ class _EditarPerfilState extends State<EditarPerfil> {
               ? 'Fecha de nacimiento'
               : '${nacimiento!.day}/${nacimiento!.month}/${nacimiento!.year}'),
         ),
-        const Text('Revísala bien, después no se puede cambiar.',
+        Text('Revísala bien, después no se puede cambiar.',
             textAlign: TextAlign.center, style: TextStyle(color: gris)),
       ],
       const SizedBox(height: 16),
       Text('Marcos exclusivos  ·  tienes $estrellas ★',
-          style: const TextStyle(color: gris)),
+          style: TextStyle(color: gris)),
       Wrap(alignment: WrapAlignment.center, children: [
         for (final m in marcos.entries)
           GestureDetector(
@@ -451,7 +554,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
                 ),
                 Text(
                     estrellas >= m.value ? m.key : '${m.key} ${m.value}★',
-                    style: const TextStyle(fontSize: 11, color: gris)),
+                    style: TextStyle(fontSize: 11, color: gris)),
               ]),
             ),
           ),
@@ -459,7 +562,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
       const SizedBox(height: 16),
       Boton('Guardar', guardando ? null : guardar),
       const SizedBox(height: 16),
-      const Text('v$version',
+      Text('v$version',
           textAlign: TextAlign.center,
           style: TextStyle(color: gris, fontSize: 12)),
     ]);
@@ -468,10 +571,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text('EDITAR', style: TextStyle(letterSpacing: 5)),
-      ),
+      appBar: barra('Editar perfil'),
       body: cargando
           ? const Center(child: CircularProgressIndicator())
           : fallo

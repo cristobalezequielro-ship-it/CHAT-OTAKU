@@ -1,0 +1,190 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'estilo.dart';
+import 'main.dart';
+
+/// Stickers que ya trae la app
+const stickersApp = [
+  'corazon_roto',
+  'fantasma',
+  'gato',
+  'murcielago',
+  'calavera',
+  'lagrima',
+  'estrella',
+  'luna',
+  'holi',
+  'xd',
+  'ntp',
+  'zzz',
+];
+
+/// 'b:nombre' es de la app; 'c:ruta' es personalizado
+class StickerImagen extends StatelessWidget {
+  const StickerImagen(this.sticker, {super.key, required this.lado});
+  final String sticker;
+  final double lado;
+
+  @override
+  Widget build(BuildContext context) {
+    final valor = sticker.substring(2);
+    Widget roto(BuildContext _, Object __, StackTrace? ___) =>
+        Icon(Icons.broken_image, size: lado / 2, color: gris);
+    return SizedBox(
+      width: lado,
+      height: lado,
+      child: sticker.startsWith('b:')
+          ? Image.asset('assets/stickers/$valor.png', errorBuilder: roto)
+          : Image.network(db.storage.from('stickers').getPublicUrl(valor),
+              fit: BoxFit.contain, errorBuilder: roto),
+    );
+  }
+}
+
+class PanelStickers extends StatefulWidget {
+  const PanelStickers(
+      {super.key, required this.usuario, required this.alElegir});
+  final User usuario;
+  final void Function(String) alElegir;
+
+  @override
+  State<PanelStickers> createState() => _PanelStickersState();
+}
+
+class _PanelStickersState extends State<PanelStickers> {
+  List<Map<String, dynamic>> mios = [];
+  bool subiendo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    cargar();
+  }
+
+  Future<void> cargar() async {
+    try {
+      final filas = await db
+          .from('stickers')
+          .select()
+          .eq('dueno', widget.usuario.id)
+          .order('id', ascending: false);
+      if (mounted) setState(() => mios = filas);
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> crear() async {
+    if (subiendo) return;
+    setState(() => subiendo = true);
+    try {
+      final imagen = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 384,
+          maxHeight: 384,
+          imageQuality: 85);
+      if (imagen != null) {
+        final png = imagen.path.toLowerCase().endsWith('.png');
+        final ruta = '${widget.usuario.id}/'
+            '${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
+        final bodega = db.storage.from('stickers');
+        await bodega.uploadBinary(ruta, await imagen.readAsBytes(),
+            fileOptions:
+                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
+        await db.from('stickers').insert({'ruta': ruta});
+        if (mounted) {
+          avisar(context, 'Listo. Podrás usarlo cuando lo aprueben');
+        }
+        await cargar();
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => subiendo = false);
+  }
+
+  Future<void> borrar(Map<String, dynamic> s) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('¿Borrar este sticker?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('No')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Borrar')),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+    try {
+      // La imagen se queda para que no se rompan los mensajes ya enviados
+      await db.from('stickers').delete().eq('id', s['id'] as int);
+      await cargar();
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 230,
+      color: tema.carta,
+      child: GridView.count(
+        crossAxisCount: 4,
+        padding: const EdgeInsets.all(8),
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        children: [
+          InkWell(
+            onTap: crear,
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: tema.linea),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: subiendo
+                  ? const Center(child: CircularProgressIndicator())
+                  : Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                          Icon(Icons.add_photo_alternate, color: morado),
+                          Text('Crear',
+                              style: TextStyle(color: gris, fontSize: 11)),
+                        ]),
+            ),
+          ),
+          for (final s in mios)
+            InkWell(
+              onTap: () {
+                if (s['aprobado'] == true) {
+                  widget.alElegir('c:${s['id']}');
+                } else {
+                  avisar(context, 'Todavía está en revisión');
+                }
+              },
+              onLongPress: () => borrar(s),
+              child: Stack(alignment: Alignment.center, children: [
+                Opacity(
+                  opacity: s['aprobado'] == true ? 1 : 0.35,
+                  child: StickerImagen('c:${s['ruta']}', lado: 80),
+                ),
+                if (s['aprobado'] != true)
+                  const Icon(Icons.schedule, color: Colors.white),
+              ]),
+            ),
+          for (final s in stickersApp)
+            InkWell(
+              onTap: () => widget.alElegir('b:$s'),
+              child: StickerImagen('b:$s', lado: 80),
+            ),
+        ],
+      ),
+    );
+  }
+}

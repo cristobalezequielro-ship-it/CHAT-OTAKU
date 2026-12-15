@@ -3,7 +3,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat.dart';
-import 'diario.dart';
 import 'estilo.dart';
 import 'perfil.dart';
 
@@ -20,6 +19,7 @@ final cambiosBloqueo = ValueNotifier<int>(0);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: urlProyecto, anonKey: clavePublica);
+  await cargarTema();
   runApp(const App());
 }
 
@@ -34,12 +34,24 @@ class App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<Tema>(
+      valueListenable: temaActual,
+      builder: (context, actual, _) => app(actual),
+    );
+  }
+
+  Widget app(Tema actual) {
     return MaterialApp(
-      title: 'Chat Otaku Radio',
+      title: 'Chat Otaku',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        colorSchemeSeed: morado,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: actual.acento,
+          brightness: Brightness.dark,
+          surface: actual.carta,
+          primary: actual.brillo,
+        ),
         scaffoldBackgroundColor: Colors.transparent,
       ),
       locale: const Locale('es', 'MX'),
@@ -76,31 +88,32 @@ class Inicio extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(32),
-            child: Column(children: [
-              const Sigilo(ancho: 300, alto: 240),
-              const SizedBox(height: 24),
-              const Text('CHAT OTAKU\nRADIO',
-                  textAlign: TextAlign.center,
-                  style:
-                      TextStyle(fontSize: 28, letterSpacing: 7, color: plata)),
-              const SizedBox(height: 8),
-              const Text('entra a tu mundo',
-                  style: TextStyle(color: gris, letterSpacing: 2)),
-              const SizedBox(height: 32),
-              Boton('Entrar con Google', () => entrar(context)),
-              if (error != null) ...[
+        child: Esquinas(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(32),
+              child: Column(children: [
+                const LogoTribal(lado: 270),
+                const SizedBox(height: 16),
+                Text('Chat Otaku', style: titulo(38)),
+                const SizedBox(height: 6),
+                Text('radio · chat · diario',
+                    style: TextStyle(color: gris, letterSpacing: 4)),
+                const SizedBox(height: 16),
+                const SizedBox(width: 260, child: Separador()),
+                const SizedBox(height: 28),
+                Boton('Entrar con Google', () => entrar(context)),
+                if (error != null) ...[
+                  const SizedBox(height: 24),
+                  SelectableText('No se pudo entrar:\n$error',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Color(0xFFFF8095))),
+                ],
                 const SizedBox(height: 24),
-                SelectableText('No se pudo entrar:\n$error',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFFFF8095))),
-              ],
-              const SizedBox(height: 24),
-              const Text('v$version',
-                  style: TextStyle(color: gris, fontSize: 12)),
-            ]),
+                Text('v$version',
+                    style: TextStyle(color: gris, fontSize: 12)),
+              ]),
+            ),
           ),
         ),
       ),
@@ -119,43 +132,31 @@ class Principal extends StatefulWidget {
 class _PrincipalState extends State<Principal> {
   int pestana = 0;
   int visitas = 0;
-  int visitasDiario = 0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: pestana, children: [
         Chat(usuario: widget.usuario),
-        visitasDiario == 0
-            ? const SizedBox()
-            : Diario(
-                key: ValueKey('diario$visitasDiario'),
-                miId: widget.usuario.id),
         VerPerfil(
             key: ValueKey(visitas),
             id: widget.usuario.id,
             usuario: widget.usuario),
       ]),
       bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF0D0C12),
+        backgroundColor: tema.fondo,
+        indicatorColor: tema.acento.withAlpha(120),
         selectedIndex: pestana,
         onDestinationSelected: (i) {
           FocusScope.of(context).unfocus();
           setState(() {
-            // Al salir del diario se vuelve a cerrar
-            if (pestana == 1 && i != 1) {
-              db.rpc('cerrar_diario').then((_) {}, onError: (_) {});
-              visitasDiario++;
-            }
-            if (i == 1 && visitasDiario == 0) visitasDiario = 1;
             pestana = i;
-            if (i == 2) visitas++;
+            if (i == 1) visitas++;
           });
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.forum), label: 'Chat'),
-          NavigationDestination(icon: Icon(Icons.lock), label: 'Diario'),
-          NavigationDestination(icon: Icon(Icons.person), label: 'Mi perfil'),
+          NavigationDestination(icon: Icon(Icons.person), label: 'Perfil'),
         ],
       ),
     );

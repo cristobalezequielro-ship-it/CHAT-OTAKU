@@ -33,8 +33,10 @@ jobs:
                       </intent-filter>
                   </activity>''', 1)
           assert 'flutter_deeplinking_enabled' in s and 'com.chatotaku.app' in s
+          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Otaku"')
           open(p, 'w').write(s)
           PY
+          cp -r icono/mipmap-* android/app/src/main/res/
       - run: flutter pub get
       - run: flutter build apk --release --dart-define=VERSION=0.1.${{ github.run_number }}
       - name: Publicar APK para descargar
