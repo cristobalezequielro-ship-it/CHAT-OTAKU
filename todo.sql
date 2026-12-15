@@ -1044,7 +1044,7 @@ $$;
 -- NOTIFICACIONES: mensajes privados y visitas al diario
 alter table public.avisos drop constraint if exists avisos_tipo_check;
 alter table public.avisos add constraint avisos_tipo_check
-  check (tipo in ('estrella', 'nombre', 'foto', 'descripcion', 'privado', 'diario'));
+  check (tipo in ('estrella', 'nombre', 'foto', 'descripcion', 'privado', 'diario', 'comentario'));
 alter table public.ajustes_avisos add column if not exists privado boolean not null default true;
 
 create or replace function public.quiere_aviso(u uuid, t text) returns boolean
