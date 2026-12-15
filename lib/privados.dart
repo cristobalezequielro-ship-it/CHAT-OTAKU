@@ -73,7 +73,8 @@ class _ListaPrivadosState extends State<ListaPrivados>
         ChatPrivado(
             usuario: widget.usuario,
             otro: c['otro'] as String,
-            nombre: c['nombre'] as String));
+            nombre: c['nombre'] as String,
+            foto: c['foto'] as String?));
     if (mounted) await cargar();
   }
 
@@ -111,7 +112,7 @@ class _ListaPrivadosState extends State<ListaPrivados>
           final c = filas[i];
           final sin = (c['sin_leer'] as num).toInt();
           final racha = (c['racha'] as num).toInt();
-          final color = Color((c['color'] as num).toInt());
+          final color = colorDe(c['color'] as num);
           return ListTile(
             onTap: () => entrar(c),
             leading: Avatar(
@@ -146,15 +147,19 @@ class ChatPrivado extends StatelessWidget {
       {super.key,
       required this.usuario,
       required this.otro,
-      required this.nombre});
+      required this.nombre,
+      this.foto});
   final User usuario;
   final String otro;
   final String nombre;
+  final String? foto;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: barra(nombre, acciones: [
+      appBar: barra(nombre,
+          logo: Avatar(ruta: foto, color: morado, radio: 16),
+          acciones: [
         IconButton(
           tooltip: 'Ver perfil',
           onPressed: () => abrir<void>(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'adornos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
@@ -152,7 +153,7 @@ class _VerPerfilState extends State<VerPerfil> {
         ),
       );
     }
-    final color = Color((p['color'] as num).toInt());
+    final color = colorDe(p['color'] as num);
     final nombre = p['nombre'] as String;
     final genero = p['genero'] as String;
     final descripcion = p['descripcion'] as String;
@@ -161,19 +162,15 @@ class _VerPerfilState extends State<VerPerfil> {
         mio ? (widget.usuario.userMetadata?['avatar_url'] as String?) : null;
     final edad = p['edad'] as int?;
     final foto = p['foto'] as String?;
-    final portada =
-        foto != null ? db.storage.from('fotos').getPublicUrl(foto) : fotoGoogle;
+    final fondo = p['fondo'] as String?;
+    final animacion = p['animacion'] as String? ?? 'ninguna';
+    final comparte = p['comparte_diario'] as bool? ?? false;
     return ListView(children: [
       SizedBox(
         height: 320,
         child: Esquinas(
           child: Stack(fit: StackFit.expand, children: [
-            if (portada != null)
-              Image.network(portada,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox())
-            else
-              const Center(child: LogoTribal(lado: 180)),
+            PortadaPerfil(fondo: fondo, animacion: animacion),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -185,9 +182,9 @@ class _VerPerfilState extends State<VerPerfil> {
               ),
             ),
             Positioned(
-              left: 14,
-              right: 14,
-              bottom: 12,
+              left: 22,
+              right: 22,
+              bottom: 22,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -195,7 +192,7 @@ class _VerPerfilState extends State<VerPerfil> {
                       ruta: foto,
                       url: fotoGoogle,
                       color: color,
-                      radio: 30,
+                      radio: 36,
                       marco: p['marco'] as String? ?? 'ninguno'),
                   const SizedBox(width: 10),
                   Expanded(
@@ -253,8 +250,17 @@ class _VerPerfilState extends State<VerPerfil> {
                     ChatPrivado(
                         usuario: widget.usuario,
                         otro: widget.id,
-                        nombre: nombre)),
+                        nombre: nombre,
+                        foto: foto)),
                 icono: Icons.mail),
+            if (comparte) ...[
+              const SizedBox(height: 12),
+              Boton(
+                  'Ver su diario',
+                  () => abrir<void>(
+                      context, DiarioAjeno(dueno: widget.id, nombre: nombre)),
+                  icono: Icons.menu_book),
+            ],
             const SizedBox(height: 12),
             TextButton.icon(
               onPressed: reportar,
@@ -285,6 +291,40 @@ class _VerPerfilState extends State<VerPerfil> {
       ]),
       body: contenido(),
     );
+  }
+}
+
+/// Fondo del perfil: imagen propia (o el logo) y su animación
+class PortadaPerfil extends StatelessWidget {
+  const PortadaPerfil({super.key, this.fondo, required this.animacion});
+  final String? fondo;
+  final String animacion;
+
+  @override
+  Widget build(BuildContext context) {
+    final ruta = fondo;
+    return Stack(fit: StackFit.expand, children: [
+      if (ruta != null)
+        Image.network(db.storage.from('fotos').getPublicUrl(ruta),
+            fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
+      else
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color.alphaBlend(tema.acento.withAlpha(110), tema.fondo),
+                tema.fondo
+              ],
+            ),
+          ),
+          child: animacion == 'ninguna'
+              ? const Center(child: LogoTribal(lado: 150))
+              : null,
+        ),
+      if (animacion != 'ninguna') FondoAnimado(animacion),
+    ]);
   }
 }
 
@@ -346,7 +386,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
   DateTime? nacimiento;
   Color color = const Color(0xFFDCD9D4);
   String marco = 'ninguno';
-  int estrellas = 0;
+  String? fondo;
+  String animacion = 'ninguna';
   bool nuevo = true;
   bool privados = true;
   bool cargando = true;
@@ -382,13 +423,14 @@ class _EditarPerfilState extends State<EditarPerfil> {
         nuevo = false;
         nombre.text = fila['nombre'] as String;
         nacimiento = DateTime.parse(fila['nacimiento'] as String);
-        color = Color((fila['color'] as num).toInt());
+        color = colorDe(fila['color'] as num);
         descripcion.text = fila['descripcion'] as String? ?? '';
         genero = fila['genero'] as String? ?? genero;
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
         privados = fila['privados'] as bool? ?? true;
-        estrellas = (fila['estrellas'] as num).toInt();
+        fondo = fila['fondo'] as String?;
+        animacion = fila['animacion'] as String? ?? 'ninguna';
       }
     } catch (e) {
       fallo = true;
@@ -420,6 +462,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'genero': genero,
         'marco': marco,
         'privados': privados,
+        'animacion': animacion,
       };
       if (nuevo) {
         await db.from('perfiles').insert({
@@ -467,6 +510,49 @@ class _EditarPerfilState extends State<EditarPerfil> {
       if (mounted) avisar(context, 'No se pudo cambiar la foto: $e');
     }
     if (mounted) setState(() => subiendo = false);
+  }
+
+  Future<void> cambiarFondo() async {
+    if (nuevo) {
+      avisar(context, 'Primero guarda tu perfil y después pon tu fondo');
+      return;
+    }
+    setState(() => subiendo = true);
+    try {
+      final imagen = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1080,
+          maxHeight: 1080,
+          imageQuality: 75);
+      if (imagen != null) {
+        final png = imagen.path.toLowerCase().endsWith('.png');
+        final ruta = '${widget.usuario.id}/'
+            'fondo${DateTime.now().millisecondsSinceEpoch}.'
+            '${png ? 'png' : 'jpg'}';
+        await db.storage.from('fotos').uploadBinary(
+            ruta, await imagen.readAsBytes(),
+            fileOptions:
+                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
+        await db
+            .from('perfiles')
+            .update({'fondo': ruta}).eq('id', widget.usuario.id);
+        if (mounted) setState(() => fondo = ruta);
+      }
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo cambiar el fondo: $e');
+    }
+    if (mounted) setState(() => subiendo = false);
+  }
+
+  Future<void> quitarFondo() async {
+    try {
+      await db
+          .from('perfiles')
+          .update({'fondo': null}).eq('id', widget.usuario.id);
+      if (mounted) setState(() => fondo = null);
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
   }
 
   Widget formulario() {
@@ -523,38 +609,52 @@ class _EditarPerfilState extends State<EditarPerfil> {
             textAlign: TextAlign.center, style: TextStyle(color: gris)),
       ],
       const SizedBox(height: 16),
-      Text('Marcos exclusivos  ·  tienes $estrellas ★',
-          style: TextStyle(color: gris)),
+      Text('Fondo de tu perfil', style: titulo(18)),
+      const SizedBox(height: 8),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+            height: 200,
+            child: PortadaPerfil(fondo: fondo, animacion: animacion)),
+      ),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        TextButton.icon(
+            onPressed: subiendo ? null : cambiarFondo,
+            icon: const Icon(Icons.wallpaper),
+            label: const Text('Elegir imagen')),
+        if (fondo != null)
+          TextButton(onPressed: quitarFondo, child: const Text('Quitar')),
+      ]),
+      Text('Animación', style: TextStyle(color: gris)),
+      Wrap(spacing: 8, children: [
+        for (final a in animaciones.entries)
+          ChoiceChip(
+            label: Text(a.value),
+            selected: animacion == a.key,
+            onSelected: (_) => setState(() => animacion = a.key),
+          ),
+      ]),
+      const SizedBox(height: 16),
+      Text('Marco de tu foto', style: titulo(18)),
       Wrap(alignment: WrapAlignment.center, children: [
-        for (final m in marcos.entries)
+        for (final m in marcos)
           GestureDetector(
-            onTap: () {
-              if (estrellas >= m.value) {
-                setState(() => marco = m.key);
-              } else {
-                avisar(context, 'Se desbloquea con ${m.value} ★');
-              }
-            },
+            onTap: () => setState(() => marco = m),
             child: Container(
               width: 100,
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                    color: marco == m.key ? morado : Colors.transparent),
+                    color: marco == m ? morado : Colors.transparent),
               ),
               child: Column(children: [
                 SizedBox(
                   height: 70,
-                  child: Stack(alignment: Alignment.center, children: [
-                    Avatar(color: color, radio: 22, marco: m.key),
-                    if (estrellas < m.value)
-                      const Icon(Icons.lock, color: Colors.white),
-                  ]),
+                  child: Center(
+                      child: Avatar(color: color, radio: 22, marco: m)),
                 ),
-                Text(
-                    estrellas >= m.value ? m.key : '${m.key} ${m.value}★',
-                    style: TextStyle(fontSize: 11, color: gris)),
+                Text(m, style: TextStyle(fontSize: 11, color: gris)),
               ]),
             ),
           ),

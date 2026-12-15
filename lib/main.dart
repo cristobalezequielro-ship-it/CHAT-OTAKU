@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,6 +17,10 @@ SupabaseClient get db => Supabase.instance.client;
 
 /// Sube de número cada vez que se bloquea o desbloquea a alguien
 final cambiosBloqueo = ValueNotifier<int>(0);
+
+/// Notificaciones sin leer
+final avisosNuevos = ValueNotifier<int>(0);
+final privadosNuevos = ValueNotifier<int>(0);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +59,11 @@ class App extends StatelessWidget {
           primary: actual.brillo,
         ),
         scaffoldBackgroundColor: Colors.transparent,
+        // Los avisitos salen arriba de todo sin tapar donde escribes
+        snackBarTheme: const SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          insetPadding: EdgeInsets.fromLTRB(16, 0, 16, 140),
+        ),
       ),
       locale: const Locale('es', 'MX'),
       supportedLocales: const [Locale('es', 'MX')],
@@ -132,6 +143,31 @@ class Principal extends StatefulWidget {
 class _PrincipalState extends State<Principal> {
   int pestana = 0;
   int visitas = 0;
+  StreamSubscription<List<Map<String, dynamic>>>? avisos;
+
+  @override
+  void initState() {
+    super.initState();
+    avisos = db
+        .from('avisos')
+        .stream(primaryKey: ['id'])
+        .order('id', ascending: false)
+        .limit(50)
+        .listen((filas) {
+      final nuevas = filas.where((a) => a['leido'] == false);
+      avisosNuevos.value = nuevas.length;
+      privadosNuevos.value =
+          nuevas.where((a) => a['tipo'] == 'privado').length;
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    avisos?.cancel();
+    avisosNuevos.value = 0;
+    privadosNuevos.value = 0;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -154,9 +190,19 @@ class _PrincipalState extends State<Principal> {
             if (i == 1) visitas++;
           });
         },
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.forum), label: 'Chat'),
-          NavigationDestination(icon: Icon(Icons.person), label: 'Perfil'),
+        destinations: [
+          NavigationDestination(
+              icon: ValueListenableBuilder<int>(
+                valueListenable: privadosNuevos,
+                builder: (_, sin, __) => Badge(
+                  isLabelVisible: sin > 0,
+                  label: Text('$sin'),
+                  child: const Icon(Icons.forum),
+                ),
+              ),
+              label: 'Chat'),
+          const NavigationDestination(
+              icon: Icon(Icons.person), label: 'Perfil'),
         ],
       ),
     );

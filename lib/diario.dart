@@ -22,6 +22,7 @@ class _DiarioState extends State<Diario> {
   bool abierto = false;
   bool ocupado = false;
   bool fallo = false;
+  bool compartido = false;
   List<Map<String, dynamic>> entradas = [];
 
   @override
@@ -78,6 +79,7 @@ class _DiarioState extends State<Diario> {
         if (respuesta == 'ok') {
           clave.clear();
           abierto = true;
+          compartido = await db.rpc('diario_compartido') == true;
           await cargar();
         } else if (mounted) {
           avisar(
@@ -220,8 +222,59 @@ class _DiarioState extends State<Diario> {
     );
   }
 
+  Future<void> compartir(bool si) => hacer(() async {
+        await db.rpc('compartir_diario', params: {'si': si});
+        compartido = si;
+      });
+
+  Future<void> cambiarClave() async {
+    final nueva = await showDialog<String>(
+      context: context,
+      builder: (dialogo) {
+        var valor = '';
+        return AlertDialog(
+          title: const Text('Nueva contraseña'),
+          content: CampoPin(
+              alCambiar: (v) => valor = v,
+              alEnviar: () => Navigator.pop(dialogo, valor)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogo),
+                child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(dialogo, valor),
+                child: const Text('Cambiar')),
+          ],
+        );
+      },
+    );
+    if (nueva == null) return;
+    await hacer(() async {
+      await db.rpc('cambiar_clave_diario', params: {'c': nueva});
+      if (mounted) avisar(context, 'Contraseña cambiada');
+    });
+  }
+
   Widget paginas() {
     return ListView(padding: const EdgeInsets.all(16), children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Compartir con quien sepa mi contraseña'),
+        subtitle: Text(
+            compartido
+                ? 'En tu perfil aparece "Ver su diario"'
+                : 'Ahora solo tú puedes verlo',
+            style: TextStyle(color: gris)),
+        value: compartido,
+        onChanged: ocupado ? null : compartir,
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+            onPressed: ocupado ? null : cambiarClave,
+            icon: const Icon(Icons.password),
+            label: const Text('Cambiar contraseña')),
+      ),
       TextField(
         controller: nota,
         maxLength: 2000,
@@ -357,6 +410,178 @@ class _VisorState extends State<Visor> {
     return Scaffold(
       appBar: AppBar(backgroundColor: Colors.transparent),
       body: Center(child: cuerpo),
+    );
+  }
+}
+
+class CampoPin extends StatelessWidget {
+  const CampoPin(
+      {super.key, this.control, this.alCambiar, required this.alEnviar});
+  final TextEditingController? control;
+  final void Function(String)? alCambiar;
+  final VoidCallback alEnviar;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: control,
+      obscureText: true,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      maxLength: 4,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 28, letterSpacing: 16),
+      onChanged: alCambiar,
+      onSubmitted: (_) => alEnviar(),
+      decoration: const InputDecoration(
+          counterText: '', border: OutlineInputBorder()),
+    );
+  }
+}
+
+/// El diario de otra persona, solo para leer, si sabes su contraseña
+class DiarioAjeno extends StatefulWidget {
+  const DiarioAjeno({super.key, required this.dueno, required this.nombre});
+  final String dueno;
+  final String nombre;
+
+  @override
+  State<DiarioAjeno> createState() => _DiarioAjenoState();
+}
+
+class _DiarioAjenoState extends State<DiarioAjeno> {
+  final clave = TextEditingController();
+  List<Map<String, dynamic>>? entradas;
+  bool ocupado = false;
+
+  @override
+  void dispose() {
+    clave.dispose();
+    super.dispose();
+  }
+
+  Future<void> entrar() async {
+    if (ocupado || clave.text.length != 4) return;
+    setState(() => ocupado = true);
+    try {
+      final respuesta = await db.rpc('abrir_diario_de',
+          params: {'u': widget.dueno, 'c': clave.text});
+      clave.clear();
+      if (respuesta == 'ok') {
+        final filas = await db
+            .rpc('leer_diario_de', params: {'u': widget.dueno}) as List;
+        entradas = [
+          for (final f in filas) Map<String, dynamic>.from(f as Map)
+        ];
+      } else if (mounted) {
+        avisar(
+            context,
+            respuesta == 'mal'
+                ? 'Contraseña incorrecta'
+                : respuesta == 'espera'
+                    ? 'Demasiados intentos. Prueba más tarde'
+                    : respuesta == 'perfil'
+                        ? 'Primero guarda tu perfil'
+                        : 'Este diario no está disponible');
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => ocupado = false);
+  }
+
+  Future<void> ver(Map<String, dynamic> e) async {
+    try {
+      final direccion = await db.storage
+          .from('diario')
+          .createSignedUrl(e['archivo'] as String, 600);
+      if (!mounted) return;
+      abrir<void>(
+          context, Visor(direccion: direccion, video: e['tipo'] == 'video'));
+    } catch (error) {
+      if (mounted) avisar(context, 'No se pudo abrir');
+    }
+  }
+
+  Future<void> reportar() async {
+    final motivo = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => SimpleDialog(
+        title: const Text('¿Por qué reportas este diario?'),
+        children: [
+          for (final m in const [
+            'Contenido sexual o porno',
+            'Abuso infantil o zoofilia',
+            'Acoso'
+          ])
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogo, m), child: Text(m)),
+        ],
+      ),
+    );
+    if (motivo == null) return;
+    try {
+      await db
+          .from('reportes_perfil')
+          .insert({'reportado': widget.dueno, 'motivo': motivo});
+      if (!mounted) return;
+      avisar(context, 'Reporte enviado');
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filas = entradas;
+    return Scaffold(
+      appBar: barra('Diario de ${widget.nombre}', acciones: [
+        IconButton(
+            tooltip: 'Reportar',
+            onPressed: reportar,
+            icon: const Icon(Icons.flag)),
+      ]),
+      body: filas == null
+          ? ListView(padding: const EdgeInsets.all(32), children: [
+              const Center(child: LogoTribal(lado: 150)),
+              Text('Escribe su contraseña de 4 números',
+                  textAlign: TextAlign.center, style: titulo(18)),
+              const SizedBox(height: 16),
+              CampoPin(control: clave, alEnviar: entrar),
+              const SizedBox(height: 16),
+              Boton('Abrir', ocupado ? null : entrar, icono: Icons.lock_open),
+              const SizedBox(height: 12),
+              Text('Le llegará una notificación de que lo abriste.',
+                  textAlign: TextAlign.center, style: TextStyle(color: gris)),
+            ])
+          : filas.isEmpty
+              ? Center(
+                  child: Text('Todavía no ha escrito nada',
+                      style: TextStyle(color: gris)))
+              : ListView(padding: const EdgeInsets.all(16), children: [
+                  for (final e in filas)
+                    Card(
+                      color: tema.carta,
+                      child: ListTile(
+                        leading: Icon(
+                            e['tipo'] == 'video'
+                                ? Icons.play_circle
+                                : e['tipo'] == 'foto'
+                                    ? Icons.image
+                                    : Icons.notes,
+                            color: morado),
+                        title: Text((e['nota'] as String).isEmpty
+                            ? (e['tipo'] == 'video' ? 'Video' : 'Foto')
+                            : e['nota'] as String),
+                        subtitle: Text(MaterialLocalizations.of(context)
+                            .formatMediumDate(
+                                DateTime.parse(e['creado'] as String)
+                                    .toLocal())),
+                        onTap: e['archivo'] == null ? null : () => ver(e),
+                      ),
+                    ),
+                ]),
     );
   }
 }

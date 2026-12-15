@@ -36,9 +36,46 @@ Color get plata => tema.texto;
 Color get gris => tema.tenue;
 Color get morado => tema.brillo;
 
+/// Color guardado que significa "el del estilo de cada quien"
+const colorAuto = 4293455093;
+int? colorMio;
+
+Color colorDe(num valor) =>
+    valor.toInt() == colorAuto ? tema.brillo : Color(valor.toInt());
+
+void _repintar() {
+  // Vuelve a pintar todas las pantallas sin perder dónde estabas
+  void marcar(Element e) {
+    e.markNeedsBuild();
+    e.visitChildren(marcar);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(marcar);
+}
+
+/// null = el color del estilo
+Future<void> ponerColorMio(int? color) async {
+  colorMio = color;
+  _repintar();
+  final p = await SharedPreferences.getInstance();
+  if (color == null) {
+    await p.remove('burbuja');
+  } else {
+    await p.setInt('burbuja', color);
+  }
+  final yo = db.auth.currentUser;
+  if (yo != null) {
+    await db
+        .from('perfiles')
+        .update({'color': color ?? colorAuto}).eq('id', yo.id);
+  }
+}
+
 Future<void> cargarTema() async {
   try {
-    final id = (await SharedPreferences.getInstance()).getString('tema');
+    final guardado = await SharedPreferences.getInstance();
+    colorMio = guardado.getInt('burbuja');
+    final id = guardado.getString('tema');
     temaActual.value =
         temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
   } catch (_) {}
@@ -48,13 +85,8 @@ void ponerTema(Tema nuevo) {
   temaActual.value = nuevo;
   SharedPreferences.getInstance()
       .then((p) => p.setString('tema', nuevo.id), onError: (_) => false);
-  // Vuelve a pintar todas las pantallas sin perder dónde estabas
-  void repintar(Element e) {
-    e.markNeedsBuild();
-    e.visitChildren(repintar);
-  }
-
-  WidgetsBinding.instance.rootElement?.visitChildren(repintar);
+  // Al cambiar de estilo las burbujas vuelven al color del estilo
+  ponerColorMio(null).then((_) {}, onError: (_) {});
 }
 
 TextStyle titulo([double tam = 22]) => TextStyle(

@@ -1,8 +1,17 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
 
+import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'perfil.dart';
@@ -36,6 +45,10 @@ class _ConversacionState extends State<Conversacion>
   bool enviando = false;
   bool conStickers = false;
   int ultimoLeido = 0;
+  AudioRecorder? grabadora;
+  Timer? limite;
+  bool grabando = false;
+  bool subiendo = false;
 
   bool get privado => widget.otro != null;
   String get tabla => privado ? 'privados' : 'mensajes';
@@ -57,6 +70,8 @@ class _ConversacionState extends State<Conversacion>
   @override
   void dispose() {
     cambiosBloqueo.removeListener(recargar);
+    limite?.cancel();
+    grabadora?.dispose();
     texto.dispose();
     foco.dispose();
     super.dispose();
@@ -122,6 +137,133 @@ class _ConversacionState extends State<Conversacion>
     final mensaje = texto.text.trim();
     if (mensaje.isEmpty) return;
     if (await insertar({'texto': mensaje})) texto.clear();
+  }
+
+  /// Revisa en el servidor si a esta persona se le pueden mandar archivos
+  Future<bool> sePuedenArchivos() async {
+    try {
+      final razon = await db
+          .rpc('archivos_privado', params: {'otro': widget.otro}) as String;
+      if (razon.isEmpty) return true;
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogo) => AlertDialog(
+            content: Text(razon),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(dialogo),
+                  child: const Text('Entendido')),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    return false;
+  }
+
+  Future<void> subir(
+      Uint8List bytes, String extension, String clase, String tipo) async {
+    if (bytes.length > 20 * 1024 * 1024) {
+      avisar(context, 'El archivo pesa más de 20 MB');
+      return;
+    }
+    setState(() => subiendo = true);
+    try {
+      final ruta = '${widget.usuario.id}/${widget.otro}/'
+          '${DateTime.now().millisecondsSinceEpoch}.$extension';
+      await db.storage.from('privados').uploadBinary(ruta, bytes,
+          fileOptions: FileOptions(contentType: clase));
+      await insertar({'tipo': tipo, 'archivo': ruta});
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => subiendo = false);
+  }
+
+  Future<void> adjuntar() async {
+    FocusScope.of(context).unfocus();
+    if (!await sePuedenArchivos() || !mounted) return;
+    final video = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (hoja) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+              leading: const Icon(Icons.photo),
+              title: const Text('Foto'),
+              onTap: () => Navigator.pop(hoja, false)),
+          ListTile(
+              leading: const Icon(Icons.videocam),
+              title: const Text('Video'),
+              onTap: () => Navigator.pop(hoja, true)),
+        ]),
+      ),
+    );
+    if (video == null) return;
+    try {
+      final selector = ImagePicker();
+      final archivo = video
+          ? await selector.pickVideo(
+              source: ImageSource.gallery,
+              maxDuration: const Duration(minutes: 2))
+          : await selector.pickImage(
+              source: ImageSource.gallery,
+              maxWidth: 1280,
+              maxHeight: 1280,
+              imageQuality: 80);
+      if (archivo == null || !mounted) return;
+      final nombre = archivo.path.toLowerCase();
+      var extension = video ? 'mp4' : 'jpg';
+      var clase = video ? 'video/mp4' : 'image/jpeg';
+      if (nombre.endsWith('.png')) {
+        extension = 'png';
+        clase = 'image/png';
+      } else if (nombre.endsWith('.mov')) {
+        extension = 'mov';
+        clase = 'video/quicktime';
+      } else if (nombre.endsWith('.webm')) {
+        extension = 'webm';
+        clase = 'video/webm';
+      }
+      await subir(await archivo.readAsBytes(), extension, clase,
+          video ? 'video' : 'foto');
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> grabar() async {
+    FocusScope.of(context).unfocus();
+    if (!await sePuedenArchivos() || !mounted) return;
+    try {
+      final nueva = grabadora ??= AudioRecorder();
+      if (!await nueva.hasPermission()) {
+        if (mounted) avisar(context, 'Falta el permiso del micrófono');
+        return;
+      }
+      final carpeta = await getTemporaryDirectory();
+      await nueva.start(const RecordConfig(encoder: AudioEncoder.aacLc),
+          path: '${carpeta.path}/audio.m4a');
+      limite = Timer(const Duration(minutes: 2), () => terminarAudio(true));
+      if (mounted) setState(() => grabando = true);
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo grabar: $e');
+    }
+  }
+
+  Future<void> terminarAudio(bool mandar) async {
+    limite?.cancel();
+    if (!grabando) return;
+    setState(() => grabando = false);
+    try {
+      final ruta = await grabadora?.stop();
+      if (ruta == null || !mandar) return;
+      await subir(await File(ruta).readAsBytes(), 'm4a', 'audio/mp4', 'audio');
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
   }
 
   String autorDe(Map<String, dynamic> m) =>
@@ -214,16 +356,24 @@ class _ConversacionState extends State<Conversacion>
     );
   }
 
+  bool oculto(Map<String, dynamic> m) => m['oculto'] as bool;
+
   Widget burbuja(Map<String, dynamic> m) {
     final autor = autorDe(m);
     final mio = autor == widget.usuario.id;
-    final color = Color((m['color'] as num).toInt());
-    final oculto = m['oculto'] as bool;
+    final elegido = colorMio;
+    final guardado = (m['color'] as num).toInt();
+    final color = mio
+        ? (elegido == null ? tema.acento : Color(elegido))
+        : colorDe(guardado);
+    final tipo = oculto(m) ? null : m['tipo'] as String?;
+    final archivo = oculto(m) ? null : m['archivo'] as String?;
+    final tapado = oculto(m);
     final creado = DateTime.parse(m['creado'] as String).toLocal();
     final hora = TimeOfDay.fromDateTime(creado).format(context);
     final reciente = DateTime.now().difference(creado).inSeconds.abs() < 6;
     final cita = m['respuesta_texto'] as String?;
-    final sticker = oculto ? null : m['sticker'] as String?;
+    final sticker = tapado ? null : m['sticker'] as String?;
     final ancho = min(MediaQuery.of(context).size.width * 0.64, 340.0);
 
     final cuerpo = GestureDetector(
@@ -231,53 +381,42 @@ class _ConversacionState extends State<Conversacion>
       onLongPress: () => opciones(m),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ancho),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          decoration: BoxDecoration(
-            color: mio
-                ? Color.alphaBlend(tema.acento.withAlpha(60), tema.carta)
-                : tema.carta,
-            border: Border.all(color: mio ? tema.acento : tema.linea),
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(mio ? 16 : 3),
-              topRight: Radius.circular(mio ? 3 : 16),
-              bottomLeft: const Radius.circular(16),
-              bottomRight: const Radius.circular(16),
-            ),
-            boxShadow: mio
-                ? [BoxShadow(color: tema.acento.withAlpha(110), blurRadius: 10)]
-                : null,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!mio && !privado)
-                Text(m['nombre'] as String,
-                    style: TextStyle(
-                        color: color,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold)),
-              if (cita != null && !oculto)
-                Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.fromLTRB(8, 2, 6, 2),
-                  decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: color, width: 2)),
+        child: CustomPaint(
+          painter: _PintorMensaje(color, mio),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(mio ? 14 : 18, 7, mio ? 18 : 14, 7),
+            child: Column(
+              crossAxisAlignment:
+                  mio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                if (!mio && !privado)
+                  Text(m['nombre'] as String,
+                      style: titulo(14).copyWith(color: color)),
+                if (cita != null && !tapado)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text('↪ ${m['respuesta_nombre'] ?? ''}: $cita',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: gris, fontSize: 12)),
                   ),
-                  child: Text('${m['respuesta_nombre'] ?? ''}: $cita',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: gris, fontSize: 12)),
-                ),
-              if (sticker != null)
-                StickerImagen(sticker, lado: 120)
-              else
-                Text(
-                  oculto ? 'Mensaje oculto en revisión' : m['texto'] as String,
-                  style: TextStyle(color: oculto ? gris : plata),
-                ),
-              Text(hora, style: TextStyle(color: gris, fontSize: 10)),
-            ],
+                if (archivo != null && tipo != null)
+                  ArchivoPrivado(tipo: tipo, ruta: archivo)
+                else if (sticker != null)
+                  StickerImagen(sticker, lado: 120)
+                else
+                  Text(
+                    tapado
+                        ? 'Mensaje oculto en revisión'
+                        : m['texto'] as String,
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(color: tapado ? gris : plata, fontSize: 15),
+                  ),
+                Text(hora, style: TextStyle(color: gris, fontSize: 10)),
+              ],
+            ),
           ),
         ),
       ),
@@ -376,7 +515,11 @@ class _ConversacionState extends State<Conversacion>
           leading: Icon(Icons.reply, color: morado),
           title: Text('${cita['nombre']}'),
           subtitle: Text(
-              cita['sticker'] != null ? 'Sticker' : '${cita['texto']}',
+              cita['tipo'] != null
+                  ? 'Archivo'
+                  : cita['sticker'] != null
+                      ? 'Sticker'
+                      : '${cita['texto']}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
           trailing: IconButton(
@@ -384,44 +527,78 @@ class _ConversacionState extends State<Conversacion>
             icon: const Icon(Icons.close),
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.all(8),
-        child: Row(children: [
-          IconButton(
-            tooltip: 'Stickers',
-            onPressed: () {
-              FocusScope.of(context).unfocus();
-              setState(() => conStickers = !conStickers);
-            },
-            icon: Icon(Icons.emoji_emotions_outlined,
-                color: conStickers ? morado : gris),
-          ),
-          Expanded(
-            child: TextField(
-              controller: texto,
-              focusNode: foco,
-              maxLength: 500,
-              minLines: 1,
-              maxLines: 4,
-              decoration: InputDecoration(
-                hintText: 'Mensaje',
-                counterText: '',
-                filled: true,
-                fillColor: tema.carta,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18)),
+      if (subiendo) const LinearProgressIndicator(),
+      if (grabando)
+        ListTile(
+          leading: const Icon(Icons.mic, color: Colors.redAccent),
+          title: const Text('Grabando... (máximo 2 minutos)'),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+                tooltip: 'Borrar',
+                onPressed: () => terminarAudio(false),
+                icon: const Icon(Icons.delete_outline)),
+            IconButton(
+                tooltip: 'Enviar audio',
+                onPressed: () => terminarAudio(true),
+                icon: Icon(Icons.send, color: morado)),
+          ]),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.all(6),
+          child: Row(children: [
+            IconButton(
+              tooltip: 'Stickers',
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                setState(() => conStickers = !conStickers);
+              },
+              icon: Icon(Icons.emoji_emotions_outlined,
+                  color: conStickers ? morado : gris),
+            ),
+            if (privado)
+              IconButton(
+                tooltip: 'Foto o video',
+                visualDensity: VisualDensity.compact,
+                onPressed: subiendo ? null : adjuntar,
+                icon: Icon(Icons.add_photo_alternate_outlined, color: gris),
+              ),
+            Expanded(
+              child: TextField(
+                controller: texto,
+                focusNode: foco,
+                maxLength: 300,
+                inputFormatters: [LimiteRenglones()],
+                minLines: 1,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: 'Mensaje',
+                  counterText: '',
+                  filled: true,
+                  fillColor: tema.carta,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(18)),
+                ),
               ),
             ),
-          ),
-          IconButton(
-            tooltip: 'Enviar',
-            onPressed: enviando ? null : enviar,
-            icon: Icon(Icons.send, color: morado),
-          ),
-        ]),
-      ),
+            if (privado)
+              IconButton(
+                tooltip: 'Audio',
+                visualDensity: VisualDensity.compact,
+                onPressed: subiendo ? null : grabar,
+                icon: Icon(Icons.mic_none, color: gris),
+              ),
+            IconButton(
+              tooltip: 'Enviar',
+              visualDensity: VisualDensity.compact,
+              onPressed: enviando ? null : enviar,
+              icon: Icon(Icons.send, color: morado),
+            ),
+          ]),
+        ),
       if (conStickers)
         PanelStickers(
           usuario: widget.usuario,
@@ -480,6 +657,135 @@ class _DeslizableState extends State<Deslizable> {
           ),
         Transform.translate(offset: Offset(avance, 0), child: widget.child),
       ]),
+    );
+  }
+}
+
+class LimiteRenglones extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+          TextEditingValue oldValue, TextEditingValue newValue) =>
+      '\n'.allMatches(newValue.text).length > 5 ? oldValue : newValue;
+}
+
+/// Cada mensaje va junto a una hoja cibersigil de su color, sin caja
+class _PintorMensaje extends CustomPainter {
+  _PintorMensaje(this.color, this.mio);
+  final Color color;
+  final bool mio;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height;
+    if (mio) {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [color.withAlpha(48), color.withAlpha(0)],
+        ).createShader(Offset.zero & size),
+    );
+    final pintura = Paint()..color = color;
+    canvas.drawPath(
+        hoja([11, -2, 0, h * 0.2, 0, h * 0.8, 11, h + 2], 5), pintura);
+    canvas.drawPath(hoja([3, 7, 8, -1, 24, 2, 40, -1], 3.5, 0.2), pintura);
+  }
+
+  @override
+  bool shouldRepaint(_PintorMensaje old) =>
+      old.color != color || old.mio != mio;
+}
+
+/// Foto, video o audio de un privado. No se carga hasta que lo tocas
+class ArchivoPrivado extends StatefulWidget {
+  const ArchivoPrivado({super.key, required this.tipo, required this.ruta});
+  final String tipo;
+  final String ruta;
+
+  @override
+  State<ArchivoPrivado> createState() => _ArchivoPrivadoState();
+}
+
+class _ArchivoPrivadoState extends State<ArchivoPrivado> {
+  VideoPlayerController? audio;
+  bool cargando = false;
+
+  @override
+  void dispose() {
+    audio?.dispose();
+    super.dispose();
+  }
+
+  Future<void> tocar() async {
+    if (cargando) return;
+    final actual = audio;
+    if (actual != null) {
+      if (actual.value.isPlaying) {
+        await actual.pause();
+      } else {
+        if (actual.value.position >= actual.value.duration) {
+          await actual.seekTo(Duration.zero);
+        }
+        await actual.play();
+      }
+      return;
+    }
+    setState(() => cargando = true);
+    try {
+      final direccion =
+          await db.storage.from('privados').createSignedUrl(widget.ruta, 600);
+      if (!mounted) return;
+      if (widget.tipo == 'audio') {
+        final nuevo = VideoPlayerController.networkUrl(Uri.parse(direccion));
+        audio = nuevo;
+        await nuevo.initialize();
+        nuevo.addListener(() {
+          if (mounted) setState(() {});
+        });
+        await nuevo.play();
+      } else {
+        abrir<void>(context,
+            Visor(direccion: direccion, video: widget.tipo == 'video'));
+      }
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo abrir');
+    }
+    if (mounted) setState(() => cargando = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = audio;
+    final sonando = a != null && a.value.isPlaying;
+    var nombre = 'Toca para ver la foto';
+    var icono = Icons.image_outlined;
+    if (widget.tipo == 'video') {
+      nombre = 'Toca para ver el video';
+      icono = Icons.play_circle_outline;
+    } else if (widget.tipo == 'audio') {
+      nombre = a != null && a.value.isInitialized
+          ? '${a.value.position.inSeconds} / ${a.value.duration.inSeconds} s'
+          : 'Audio';
+      icono = sonando ? Icons.pause_circle : Icons.play_circle;
+    }
+    return InkWell(
+      onTap: tocar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          cargando
+              ? const SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(icono, color: morado, size: 30),
+          const SizedBox(width: 8),
+          Flexible(child: Text(nombre, style: TextStyle(color: plata))),
+        ]),
+      ),
     );
   }
 }

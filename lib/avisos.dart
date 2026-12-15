@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'estilo.dart';
 import 'main.dart';
+import 'privados.dart';
 import 'perfil.dart';
 
 const textosAviso = {
@@ -10,6 +11,8 @@ const textosAviso = {
   'nombre': 'cambió su nombre',
   'foto': 'cambió su foto',
   'descripcion': 'cambió su descripción',
+  'privado': 'te mandó un mensaje privado',
+  'diario': 'abrió tu diario',
 };
 
 const textosAjuste = {
@@ -17,6 +20,7 @@ const textosAjuste = {
   'nombre': 'Cuando alguien que sigo cambie su nombre',
   'foto': 'Cuando alguien que sigo cambie su foto',
   'descripcion': 'Cuando alguien que sigo cambie su descripción',
+  'privado': 'Cuando me manden un mensaje privado',
 };
 
 class Avisos extends StatefulWidget {
@@ -38,11 +42,10 @@ class _AvisosState extends State<Avisos> {
 
   Future<void> cargar() async {
     try {
-      final filas = await db
-          .from('avisos')
-          .select()
-          .order('id', ascending: false)
-          .limit(50);
+      final respuesta = await db.rpc('mis_avisos') as List;
+      final filas = [
+        for (final f in respuesta) Map<String, dynamic>.from(f as Map)
+      ];
       if (mounted) setState(() => lista = filas);
       await db.from('avisos').update({'leido': true}).eq('leido', false);
     } catch (e) {
@@ -73,15 +76,27 @@ class _AvisosState extends State<Avisos> {
               : ListView(children: [
                   for (final a in filas)
                     ListTile(
-                      leading: Icon(
-                        a['tipo'] == 'estrella' ? Icons.star : Icons.edit,
-                        color: a['leido'] as bool ? gris : morado,
-                      ),
-                      title: Text('${a['nombre']} ${textosAviso[a['tipo']]}'),
+                      leading: Avatar(
+                          ruta: a['foto'] as String?,
+                          color: colorDe((a['color'] as num?) ?? colorAuto),
+                          radio: 20),
+                      title: Text('${a['nombre']} ${textosAviso[a['tipo']]}',
+                          style: TextStyle(
+                              color: a['leido'] as bool ? gris : plata)),
+                      trailing: a['leido'] as bool
+                          ? null
+                          : Icon(Icons.circle, size: 10, color: morado),
                       onTap: () => abrir<void>(
                           context,
-                          VerPerfil(
-                              id: a['de'] as String, usuario: widget.usuario)),
+                          a['tipo'] == 'privado'
+                              ? ChatPrivado(
+                                  usuario: widget.usuario,
+                                  otro: a['de'] as String,
+                                  nombre: a['nombre'] as String,
+                                  foto: a['foto'] as String?)
+                              : VerPerfil(
+                                  id: a['de'] as String,
+                                  usuario: widget.usuario)),
                     ),
                 ]),
     );

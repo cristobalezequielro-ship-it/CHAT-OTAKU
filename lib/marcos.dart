@@ -2,15 +2,20 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-/// Marcos de perfil y las estrellas que pide cada uno
-const marcos = {
-  'ninguno': 0,
-  'cromo': 0,
-  'rgb': 1,
-  'sangre': 3,
-  'flamas': 5,
-  'espinas': 10,
-};
+import 'estilo.dart';
+
+/// Marcos de perfil (libres mientras se prueba la app)
+const marcos = [
+  'ninguno',
+  'cromo',
+  'rgb',
+  'sangre',
+  'flamas',
+  'espinas',
+  'tribal',
+  'alas',
+  'cuernos',
+];
 
 class MarcoAnimado extends StatefulWidget {
   const MarcoAnimado(
@@ -118,6 +123,58 @@ class PintorMarco extends CustomPainter {
 
     Offset punto(double angulo, double largo) =>
         centro + Offset(cos(angulo), sin(angulo)) * largo;
+
+    if (tipo == 'tribal' || tipo == 'alas' || tipo == 'cuernos') {
+      final metal = Paint()
+        ..shader = SweepGradient(
+          colors: [Colors.white, tema.acento, tema.brillo, Colors.white],
+          transform: GradientRotation(giro),
+        ).createShader(area);
+      final r = radio;
+      // Coordenadas en múltiplos del radio, medidas desde el centro
+      void trazo(List<double> p, double ancho, [double pico = 0.4]) {
+        final forma = hoja([
+          for (var i = 0; i < 8; i++)
+            (i.isEven ? centro.dx : centro.dy) + p[i] * r
+        ], ancho * r, pico);
+        canvas.drawPath(forma, brillo);
+        canvas.drawPath(forma, metal);
+      }
+
+      final late_ = sin(giro);
+      if (tipo == 'tribal') {
+        for (var i = 0; i < 8; i++) {
+          canvas.save();
+          canvas.translate(centro.dx, centro.dy);
+          canvas.rotate(i * pi / 4 + giro / 8);
+          canvas.translate(-centro.dx, -centro.dy);
+          trazo([0, -1.08, 0.5, -1.1, 0.5, -1.35, 0.3, -1.44], 0.2);
+          trazo([0, -1.08, -0.2, -1.3, 0.05, -1.3, 0, -1.45], 0.13);
+          canvas.restore();
+        }
+      } else if (tipo == 'alas') {
+        for (final s in [-1.0, 1.0]) {
+          for (var i = 0; i < 4; i++) {
+            trazo([
+              s * 0.9, 0.5 - i * 0.2, s * 1.3, 0.4 - i * 0.35, s * 1.1,
+              -0.3 - i * 0.2, s * (1.45 - i * 0.04),
+              -0.2 - i * 0.34 - 0.12 * late_
+            ], 0.2);
+          }
+        }
+      } else {
+        for (final s in [-1.0, 1.0]) {
+          trazo([
+            s * 0.45, -0.95, s * 1.3, -1.0, s * 1.2, -1.45,
+            s * (0.75 + 0.08 * late_), -1.45
+          ], 0.34, 0.25);
+          trazo([0, 1.08, s * 0.6, 1.45, s * 1.0, 0.9, s * 1.4, 1.1], 0.18);
+          trazo([s * 1.05, 0, s * 1.25, 0.2, s * 1.2, 0.45, s * 1.45, 0.55],
+              0.14);
+        }
+        trazo([0, 1.05, 0.12, 1.2, -0.12, 1.3, 0, 1.45], 0.2);
+      }
+    }
 
     if (tipo == 'flamas' || tipo == 'espinas' || tipo == 'sangre') {
       final picos = tipo == 'flamas' ? 18 : 12;

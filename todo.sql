@@ -837,3 +837,389 @@ begin
   insert into public.diario_claves (usuario, clave, es_pin)
   values (auth.uid(), extensions.crypt(c, extensions.gen_salt('bf')), true);
 end $$;
+
+-- ===== version 3 =====
+-- Mensajes cortos: máximo 300 letras y 6 renglones
+create or replace function public.limite_texto() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.texto := regexp_replace(trim(both E' \n\t\r' from coalesce(new.texto, '')), E'(\r?\n[ \t]*)+', E'\n', 'g');
+  if char_length(new.texto) > 300 or char_length(new.texto) - char_length(replace(new.texto, E'\n', '')) > 5 then
+    raise exception 'Mensaje muy largo (máximo 300 letras y 6 renglones)';
+  end if;
+  return new;
+end $$;
+create or replace trigger limite_texto before insert on public.mensajes
+  for each row execute function public.limite_texto();
+create or replace trigger limite_texto before insert on public.privados
+  for each row execute function public.limite_texto();
+
+-- PERFIL: fondo, animación y marcos libres mientras se prueba
+alter table public.perfiles
+  add column if not exists fondo text check (fondo is null or starts_with(fondo, id::text || '/')),
+  add column if not exists animacion text not null default 'ninguna'
+    check (animacion in ('ninguna', 'espinas', 'alas', 'telarana', 'lluvia', 'sigilo'));
+grant insert (fondo, animacion), update (fondo, animacion) on public.perfiles to authenticated;
+alter table public.perfiles drop constraint if exists perfiles_marco_check;
+alter table public.perfiles add constraint perfiles_marco_check
+  check (marco in ('ninguno', 'cromo', 'rgb', 'sangre', 'flamas', 'espinas', 'tribal', 'alas', 'cuernos'));
+create or replace function public.revisar_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() = new.id and exists (select 1 from public.suspensiones s where s.usuario = new.id and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  return new;
+end $$;
+
+-- ARCHIVOS EN PRIVADO
+alter table public.privados
+  add column if not exists tipo text check (tipo in ('foto', 'video', 'audio')),
+  add column if not exists archivo text;
+grant insert (tipo, archivo) on public.privados to authenticated;
+alter table public.reportes_privado add column if not exists archivo text;
+
+create or replace function public.grupo_edad(u uuid) returns integer
+language sql stable security definer set search_path = '' as $$
+  select case when nacimiento <= current_date - interval '18 years' then 2
+              when nacimiento <= current_date - interval '16 years' then 1 else 0 end
+  from public.perfiles where id = u;
+$$;
+revoke execute on function public.grupo_edad(uuid) from public;
+
+-- Devuelve '' si se pueden mandar archivos, o la razón por la que no
+create or replace function public.archivos_privado(otro uuid) returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare a integer; b integer;
+begin
+  a := public.grupo_edad(auth.uid());
+  b := public.grupo_edad(otro);
+  if a is null or b is null or public.bloqueo_entre(auth.uid(), otro) then
+    return 'No puedes mandar archivos a esta persona';
+  end if;
+  if a = 0 or b = 0 then return 'Las fotos, videos y audios en privado son desde los 16 años'; end if;
+  if a <> b then return 'No se mandan archivos entre un adulto y un menor de 18'; end if;
+  if not exists (select 1 from public.seguidores where seguidor = auth.uid() and seguido = otro)
+     or not exists (select 1 from public.seguidores where seguidor = otro and seguido = auth.uid()) then
+    return 'Para mandar archivos, los dos tienen que darse estrella';
+  end if;
+  return '';
+end $$;
+revoke execute on function public.archivos_privado(uuid) from public;
+grant execute on function public.archivos_privado(uuid) to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('privados', 'privados', false, 20971520,
+  array['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm', 'audio/mp4'])
+on conflict (id) do nothing;
+drop policy if exists "subir archivo privado" on storage.objects;
+create policy "subir archivo privado" on storage.objects for insert to authenticated
+  with check (bucket_id = 'privados' and (storage.foldername(name))[1] = (select auth.uid())::text
+    and public.archivos_privado(((storage.foldername(name))[2])::uuid) = '');
+-- Solo quien lo mandó y quien lo recibió, y nunca si está oculto o hay bloqueo
+drop policy if exists "ver archivo privado" on storage.objects;
+create policy "ver archivo privado" on storage.objects for select to authenticated
+  using (bucket_id = 'privados' and exists (select 1 from public.privados m
+    where m.archivo = storage.objects.name and not m.oculto));
+
+create or replace function public.preparar_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; o public.perfiles; r public.privados; razon text;
+begin
+  new.de := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.leido := false;
+  new.par := least(new.de::text, new.para::text) || ':' || greatest(new.de::text, new.para::text);
+  new.texto := trim(coalesce(new.texto, ''));
+  if exists (select 1 from public.suspensiones s where s.usuario = new.de and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  select * into p from public.perfiles where id = new.de;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  select * into o from public.perfiles where id = new.para;
+  if not found or public.bloqueo_entre(new.de, new.para) then
+    raise exception 'No puedes escribirle a esta persona';
+  end if;
+  if not o.privados and not exists (select 1 from public.privados m where m.de = new.para and m.para = new.de) then
+    raise exception 'Esta persona no recibe mensajes privados';
+  end if;
+  if new.archivo is not null then
+    razon := public.archivos_privado(new.para);
+    if razon <> '' then raise exception '%', razon; end if;
+    if new.tipo is null or not starts_with(new.archivo, new.de::text || '/' || new.para::text || '/') then
+      raise exception 'Archivo no válido';
+    end if;
+    new.texto := '';
+    new.sticker := null;
+  elsif new.sticker is not null then
+    if new.sticker like 'c:%' and greatest(p.nacimiento, o.nacimiento) > current_date - interval '16 years' then
+      raise exception 'En privado, los stickers personalizados son solo entre mayores de 16';
+    end if;
+    new.sticker := public.resolver_sticker(new.sticker, new.de);
+    new.texto := '';
+    new.tipo := null;
+  elsif new.texto = '' then
+    raise exception 'Escribe algo';
+  else
+    new.tipo := null;
+  end if;
+  if exists (select 1 from public.privados m where m.de = new.de and m.creado > now() - interval '700 milliseconds') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  new.marco := p.marco;
+  new.respuesta_nombre := null;
+  new.respuesta_texto := null;
+  if new.respuesta_a is not null then
+    select * into r from public.privados where id = new.respuesta_a and par = new.par and not oculto;
+    if found then
+      new.respuesta_nombre := r.nombre;
+      new.respuesta_texto := case when r.tipo is not null then initcap(r.tipo)
+        when r.sticker is not null then 'Sticker' else left(r.texto, 90) end;
+    else
+      new.respuesta_a := null;
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.procesar_reporte_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare m public.privados;
+begin
+  select * into m from public.privados where id = new.mensaje;
+  if not found or m.para is distinct from auth.uid() then raise exception 'No se puede reportar'; end if;
+  new.quien := auth.uid();
+  new.reportado := m.de;
+  new.texto := m.texto;
+  new.sticker := m.sticker;
+  new.archivo := m.archivo;
+  new.creado := now();
+  if new.motivo in ('Contenido sexual', 'Abuso infantil o zoofilia') then
+    update public.stickers set aprobado = false where 'c:' || ruta = m.sticker;
+    update public.privados set oculto = true, texto = '', sticker = null, archivo = null where id = m.id;
+  end if;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (m.de, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  return new;
+end $$;
+
+create or replace function public.mis_privados()
+returns table (otro uuid, nombre text, color bigint, foto text, ultimo text, creado timestamptz, sin_leer integer, racha integer)
+language sql stable security definer set search_path = '' as $$
+  with mios as (
+    select m.*, case when m.de = auth.uid() then m.para else m.de end as con
+    from public.privados m
+    where (m.de = auth.uid() or m.para = auth.uid()) and not public.bloqueo_entre(m.de, m.para)
+  ),
+  ult as (select distinct on (con) * from mios order by con, id desc),
+  dias as (
+    select con, (mios.creado at time zone 'America/Mexico_City')::date as d
+    from mios group by 1, 2 having count(distinct de) = 2
+  ),
+  grupos as (
+    select con, d, d - (row_number() over (partition by con order by d))::integer as g from dias
+  ),
+  rachas as (
+    select con, count(*)::integer as n from grupos group by con, g
+    having max(d) >= (now() at time zone 'America/Mexico_City')::date - 1
+  )
+  select u.con, p.nombre, p.color, p.foto,
+    case when u.oculto then 'Mensaje oculto' when u.tipo is not null then initcap(u.tipo)
+         when u.sticker is not null then 'Sticker' else u.texto end,
+    u.creado,
+    (select count(*)::integer from mios x where x.con = u.con and x.para = auth.uid() and not x.leido),
+    coalesce(r.n, 0)
+  from ult u
+  join public.perfiles p on p.id = u.con
+  left join rachas r on r.con = u.con
+  order by u.id desc;
+$$;
+
+-- NOTIFICACIONES: mensajes privados y visitas al diario
+alter table public.avisos drop constraint if exists avisos_tipo_check;
+alter table public.avisos add constraint avisos_tipo_check
+  check (tipo in ('estrella', 'nombre', 'foto', 'descripcion', 'privado', 'diario'));
+alter table public.ajustes_avisos add column if not exists privado boolean not null default true;
+
+create or replace function public.quiere_aviso(u uuid, t text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select case t when 'estrella' then estrella when 'nombre' then nombre
+    when 'foto' then foto when 'privado' then privado else descripcion end
+    from public.ajustes_avisos where usuario = u), true);
+$$;
+
+create or replace function public.al_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.avisos where para = new.para and de = new.de and tipo = 'privado';
+  if public.quiere_aviso(new.para, 'privado') then
+    insert into public.avisos (para, de, tipo, nombre) values (new.para, new.de, 'privado', new.nombre);
+  end if;
+  return new;
+end $$;
+create or replace trigger al_privado after insert on public.privados
+  for each row execute function public.al_privado();
+
+create or replace function public.leer_privado(otro uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.privados set leido = true where para = auth.uid() and de = otro and not leido;
+  update public.avisos set leido = true where para = auth.uid() and de = otro and tipo = 'privado' and not leido;
+$$;
+
+create or replace function public.mis_avisos()
+returns table (id bigint, de uuid, tipo text, nombre text, leido boolean, foto text, color bigint)
+language sql stable security definer set search_path = '' as $$
+  select a.id, a.de, a.tipo, a.nombre, a.leido, p.foto, p.color
+  from public.avisos a left join public.perfiles p on p.id = a.de
+  where a.para = auth.uid() and not public.bloqueo_entre(a.para, a.de)
+  order by a.id desc limit 50;
+$$;
+revoke execute on function public.mis_avisos() from public;
+grant execute on function public.mis_avisos() to authenticated;
+
+-- DIARIO COMPARTIDO CON CONTRASEÑA (apagado hasta que el dueño lo prenda)
+alter table public.diario_claves
+  add column if not exists compartir boolean not null default false,
+  add column if not exists fallos_ajenos integer not null default 0,
+  add column if not exists espera_ajenos timestamptz;
+create table if not exists public.diario_visitas (
+  dueno uuid not null references auth.users on delete cascade,
+  visitante uuid not null references auth.users on delete cascade,
+  fallos integer not null default 0,
+  espera timestamptz,
+  abierto_hasta timestamptz,
+  primary key (dueno, visitante)
+);
+alter table public.diario_visitas enable row level security;
+
+create or replace function public.diario_compartido() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select compartir from public.diario_claves where usuario = auth.uid()), false);
+$$;
+create or replace function public.compartir_diario(si boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.diario_abierto() then raise exception 'Abre tu diario primero'; end if;
+  update public.diario_claves set compartir = si where usuario = auth.uid();
+  if not si then delete from public.diario_visitas where dueno = auth.uid(); end if;
+end $$;
+create or replace function public.cambiar_clave_diario(c text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.diario_abierto() then raise exception 'Abre tu diario primero'; end if;
+  if c !~ '^[0-9]{4}$' then raise exception 'La contraseña son 4 números'; end if;
+  update public.diario_claves set clave = extensions.crypt(c, extensions.gen_salt('bf')),
+    fallos_ajenos = 0, espera_ajenos = null where usuario = auth.uid();
+  delete from public.diario_visitas where dueno = auth.uid();
+end $$;
+
+-- 3 errores: esa persona espera 1 hora. 15 errores entre todos: nadie entra en 1 día.
+create or replace function public.abrir_diario_de(u uuid, c text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare d public.diario_claves; v public.diario_visitas; quien text;
+begin
+  select * into d from public.diario_claves where usuario = u for update;
+  if not found or not d.compartir or u = auth.uid() or public.bloqueo_entre(auth.uid(), u)
+     or exists (select 1 from public.suspensiones s where s.usuario in (u, auth.uid()) and s.hasta > now()) then
+    return 'no';
+  end if;
+  select nombre into quien from public.perfiles where id = auth.uid();
+  if quien is null then return 'perfil'; end if;
+  insert into public.diario_visitas (dueno, visitante) values (u, auth.uid()) on conflict do nothing;
+  select * into v from public.diario_visitas where dueno = u and visitante = auth.uid();
+  if v.espera > now() or d.espera_ajenos > now() then return 'espera'; end if;
+  if extensions.crypt(c, d.clave) = d.clave then
+    update public.diario_visitas set fallos = 0, espera = null, abierto_hasta = now() + interval '15 minutes'
+      where dueno = u and visitante = auth.uid();
+    delete from public.avisos where para = u and de = auth.uid() and tipo = 'diario';
+    insert into public.avisos (para, de, tipo, nombre) values (u, auth.uid(), 'diario', quien);
+    return 'ok';
+  end if;
+  update public.diario_visitas set
+    fallos = case when v.fallos >= 2 then 0 else v.fallos + 1 end,
+    espera = case when v.fallos >= 2 then now() + interval '1 hour' end
+  where dueno = u and visitante = auth.uid();
+  update public.diario_claves set
+    fallos_ajenos = case when d.fallos_ajenos >= 14 then 0 else d.fallos_ajenos + 1 end,
+    espera_ajenos = case when d.fallos_ajenos >= 14 then now() + interval '1 day' end
+  where usuario = u;
+  return 'mal';
+end $$;
+
+create or replace function public.visita_abierta(u uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.diario_visitas v join public.diario_claves d on d.usuario = v.dueno
+    where v.dueno = u and v.visitante = auth.uid() and v.abierto_hasta > now() and d.compartir)
+    and not public.bloqueo_entre(auth.uid(), u);
+$$;
+-- Las fotos y videos de un diario ajeno solo entre personas del mismo grupo (16-17 o 18+)
+create or replace function public.ve_archivos_de(u uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(public.grupo_edad(u) = public.grupo_edad(auth.uid()) and public.grupo_edad(u) > 0, false);
+$$;
+create or replace function public.leer_diario_de(u uuid)
+returns table (id bigint, nota text, tipo text, archivo text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select d.id, d.nota, d.tipo, case when public.ve_archivos_de(u) then d.archivo end, d.creado
+  from public.diario d where d.usuario = u and public.visita_abierta(u)
+  order by d.id desc;
+$$;
+create or replace function public.puede_ver_archivo_diario(ruta text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.diario d where d.archivo = ruta
+    and public.visita_abierta(d.usuario) and public.ve_archivos_de(d.usuario));
+$$;
+drop policy if exists "archivos de diario compartido" on storage.objects;
+create policy "archivos de diario compartido" on storage.objects for select to authenticated
+  using (bucket_id = 'diario' and public.puede_ver_archivo_diario(name));
+
+revoke execute on function public.diario_compartido(), public.compartir_diario(boolean),
+  public.cambiar_clave_diario(text), public.abrir_diario_de(uuid, text), public.visita_abierta(uuid),
+  public.ve_archivos_de(uuid), public.leer_diario_de(uuid), public.puede_ver_archivo_diario(text) from public;
+grant execute on function public.diario_compartido(), public.compartir_diario(boolean),
+  public.cambiar_clave_diario(text), public.abrir_diario_de(uuid, text), public.leer_diario_de(uuid),
+  public.puede_ver_archivo_diario(text) to authenticated;
+
+create or replace function public.procesar_reporte_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles;
+begin
+  select * into p from public.perfiles where id = new.reportado;
+  if not found then raise exception 'No se puede reportar'; end if;
+  new.quien := auth.uid();
+  new.nombre := p.nombre;
+  new.foto := p.foto;
+  new.descripcion := p.descripcion;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (p.id, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  if new.motivo in ('Contenido sexual o porno', 'Abuso infantil o zoofilia') then
+    update public.perfiles set foto = null, fondo = null, descripcion = '' where id = p.id;
+    update public.diario_claves set compartir = false where usuario = p.id;
+    delete from public.diario_visitas where dueno = p.id;
+  end if;
+  return new;
+end $$;
+
+drop function if exists public.perfil_publico(uuid);
+create or replace function public.perfil_publico(u uuid)
+returns table (nombre text, color bigint, foto text, descripcion text, genero text, estrellas integer, marco text, la_sigo boolean, edad integer, fondo text, animacion text, comparte_diario boolean)
+language sql stable security definer set search_path = '' as $$
+  select p.nombre, p.color, p.foto, p.descripcion, p.genero, p.estrellas, p.marco,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = u),
+    case when p.nacimiento <= current_date - interval '18 years'
+      then extract(year from age(p.nacimiento))::integer end,
+    p.fondo, p.animacion,
+    coalesce((select compartir from public.diario_claves where usuario = u), false)
+  from public.perfiles p
+  where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+revoke execute on function public.perfil_publico(uuid) from public;
+grant execute on function public.perfil_publico(uuid) to authenticated;

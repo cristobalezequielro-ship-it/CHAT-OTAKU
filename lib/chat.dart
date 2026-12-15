@@ -29,18 +29,7 @@ class Chat extends StatefulWidget {
 
 class _ChatState extends State<Chat> {
   final paginas = PageController();
-  late final Stream<List<Map<String, dynamic>>> avisos;
   int pagina = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    avisos = db
-        .from('avisos')
-        .stream(primaryKey: ['id'])
-        .order('id', ascending: false)
-        .limit(50);
-  }
 
   @override
   void dispose() {
@@ -48,20 +37,9 @@ class _ChatState extends State<Chat> {
     super.dispose();
   }
 
-  Future<void> ponerColor(int color) async {
+  Future<void> ponerColor(int? color) async {
     try {
-      final filas = await db
-          .from('perfiles')
-          .update({'color': color})
-          .eq('id', widget.usuario.id)
-          .select('id');
-      if (mounted) {
-        avisar(
-            context,
-            filas.isEmpty
-                ? 'Primero crea tu perfil'
-                : 'Se usará en tus próximos mensajes');
-      }
+      await ponerColorMio(color);
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -118,8 +96,15 @@ class _ChatState extends State<Chat> {
               abrir<void>(context, const ElegirEstilo());
             },
           ),
-          const ListTile(title: Text('Color de tu nombre')),
+          const ListTile(title: Text('Color de tus mensajes')),
           Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
+            ActionChip(
+              label: const Text('El de mi estilo'),
+              onPressed: () {
+                Navigator.pop(hoja);
+                ponerColor(null);
+              },
+            ),
             for (final c in colores)
               GestureDetector(
                 onTap: () {
@@ -146,24 +131,20 @@ class _ChatState extends State<Chat> {
   }
 
   Widget campana() {
-    return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: avisos,
-      builder: (context, estado) {
-        final nuevos =
-            estado.data?.where((a) => a['leido'] == false).length ?? 0;
-        return IconButton(
-          tooltip: 'Notificaciones',
-          onPressed: () {
-            FocusScope.of(context).unfocus();
-            abrir<void>(context, Avisos(usuario: widget.usuario));
-          },
-          icon: Badge(
-            isLabelVisible: nuevos > 0,
-            label: Text('$nuevos'),
-            child: const Icon(Icons.notifications),
-          ),
-        );
-      },
+    return ValueListenableBuilder<int>(
+      valueListenable: avisosNuevos,
+      builder: (context, nuevos, _) => IconButton(
+        tooltip: 'Notificaciones',
+        onPressed: () {
+          FocusScope.of(context).unfocus();
+          abrir<void>(context, Avisos(usuario: widget.usuario));
+        },
+        icon: Badge(
+          isLabelVisible: nuevos > 0,
+          label: Text('$nuevos'),
+          child: const Icon(Icons.notifications),
+        ),
+      ),
     );
   }
 
@@ -184,7 +165,16 @@ class _ChatState extends State<Chat> {
                   color: activa ? tema.acento : Colors.transparent),
             ),
           ),
-          child: Text(nombre, style: TextStyle(color: activa ? plata : gris)),
+          child: ValueListenableBuilder<int>(
+            valueListenable: privadosNuevos,
+            builder: (context, sin, _) => Badge(
+              isLabelVisible: i == 1 && sin > 0,
+              label: Text('$sin'),
+              offset: const Offset(18, -4),
+              child: Text(nombre,
+                  style: TextStyle(color: activa ? plata : gris)),
+            ),
+          ),
         ),
       ),
     );
