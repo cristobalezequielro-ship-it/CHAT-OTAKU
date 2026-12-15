@@ -1494,3 +1494,777 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.perfil_publico(uuid) from public;
 grant execute on function public.perfil_publico(uuid) to authenticated;
+
+-- ===== version 5: ID publico, limites, strikes automaticos, panel admin, musica y grupos =====
+
+-- ID PUBLICO (8 numeros) para encontrarse y para ubicar reportes
+alter table public.perfiles add column if not exists codigo text;
+create or replace function public.nuevo_codigo() returns text
+language plpgsql set search_path = '' as $$
+declare c text;
+begin
+  loop
+    c := (10000000 + floor(random() * 90000000))::bigint::text;
+    exit when not exists (select 1 from public.perfiles where codigo = c);
+  end loop;
+  return c;
+end $$;
+update public.perfiles set codigo = public.nuevo_codigo() where codigo is null;
+create unique index if not exists perfiles_codigo_idx on public.perfiles (codigo);
+create or replace function public.poner_codigo() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.codigo := public.nuevo_codigo();
+  return new;
+end $$;
+create or replace trigger poner_codigo before insert on public.perfiles
+  for each row execute function public.poner_codigo();
+-- Nadie puede cambiar su ID ni hacerse admin desde la app
+revoke insert (codigo), update (codigo) on public.perfiles from authenticated;
+
+alter table public.perfiles add column if not exists admin boolean not null default false;
+revoke insert (admin), update (admin) on public.perfiles from authenticated;
+
+create or replace function public.soy_admin() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select admin from public.perfiles where id = auth.uid()), false);
+$$;
+revoke execute on function public.soy_admin() from public;
+grant execute on function public.soy_admin() to authenticated;
+
+drop function if exists public.perfil_publico(uuid);
+create or replace function public.perfil_publico(u uuid)
+returns table (nombre text, color bigint, foto text, descripcion text, genero text, estrellas integer, marco text, la_sigo boolean, edad integer, fondo text, animacion text, comparte_diario boolean, color_animacion bigint, comentarios boolean, codigo text)
+language sql stable security definer set search_path = '' as $$
+  select p.nombre, p.color, p.foto, p.descripcion, p.genero, p.estrellas, p.marco,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = u),
+    case when p.nacimiento <= current_date - interval '18 years'
+      then extract(year from age(p.nacimiento))::integer end,
+    p.fondo, p.animacion,
+    coalesce((select compartir from public.diario_claves where usuario = u), false),
+    p.color_animacion, p.comentarios, p.codigo
+  from public.perfiles p
+  where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+revoke execute on function public.perfil_publico(uuid) from public;
+grant execute on function public.perfil_publico(uuid) to authenticated;
+
+create or replace function public.buscar_codigo(c text)
+returns table (id uuid, nombre text, foto text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto from public.perfiles p
+  where p.codigo = trim(c) and not public.bloqueo_entre(auth.uid(), p.id);
+$$;
+revoke execute on function public.buscar_codigo(text) from public;
+grant execute on function public.buscar_codigo(text) to authenticated;
+
+-- LIMITES (el espacio gratis es poco): diario 8 fotos y 2 videos; perfil 4 fotos y 2 videos
+create or replace function public.limite_diario() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.archivo is not null then
+    if new.tipo = 'video' and (select count(*) from public.diario
+        where usuario = new.usuario and tipo = 'video' and archivo is not null) >= 2 then
+      raise exception 'Máximo 2 videos en el diario';
+    end if;
+    if new.tipo <> 'video' and (select count(*) from public.diario
+        where usuario = new.usuario and tipo = 'foto' and archivo is not null) >= 8 then
+      raise exception 'Máximo 8 fotos en el diario';
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.limite_medios() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.suspensiones s where s.usuario = new.dueno and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if new.tipo = 'video' and (select count(*) from public.medios
+      where dueno = new.dueno and tipo = 'video') >= 2 then
+    raise exception 'Máximo 2 videos en el perfil';
+  end if;
+  if new.tipo = 'foto' and (select count(*) from public.medios
+      where dueno = new.dueno and tipo = 'foto') >= 4 then
+    raise exception 'Máximo 4 fotos en el perfil';
+  end if;
+  return new;
+end $$;
+
+update storage.buckets set file_size_limit = 15728640 where id in ('medios', 'diario', 'privados');
+
+-- STRIKES AUTOMATICOS: 10 personas distintas reportan o bloquean a alguien en 10 minutos
+create table if not exists public.quejas (
+  id bigint generated always as identity primary key,
+  reportado uuid not null references auth.users on delete cascade,
+  quien uuid not null references auth.users on delete cascade,
+  tipo text not null,
+  creado timestamptz not null default now(),
+  contada boolean not null default false
+);
+create index if not exists quejas_idx on public.quejas (reportado, creado);
+create table if not exists public.strikes (
+  id bigint generated always as identity primary key,
+  usuario uuid not null references auth.users on delete cascade,
+  motivo text not null,
+  hasta timestamptz not null,
+  creado timestamptz not null default now()
+);
+create table if not exists public.alertas_admin (
+  id bigint generated always as identity primary key,
+  usuario uuid not null references auth.users on delete cascade,
+  motivo text not null,
+  visto boolean not null default false,
+  creado timestamptz not null default now()
+);
+alter table public.quejas enable row level security;
+alter table public.strikes enable row level security;
+alter table public.alertas_admin enable row level security;
+
+create or replace function public.registrar_queja(r uuid, q uuid, t text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare n integer; fin timestamptz;
+begin
+  if r is null or q is null or r = q then return; end if;
+  insert into public.quejas (reportado, quien, tipo) values (r, q, t);
+  select count(distinct quien) into n from public.quejas
+    where reportado = r and not contada and creado > now() - interval '10 minutes';
+  if n >= 10 then
+    update public.quejas set contada = true where reportado = r and not contada;
+    fin := now() + interval '2 hours';
+    insert into public.strikes (usuario, motivo, hasta)
+      values (r, '10 reportes o bloqueos en 10 minutos', fin);
+    insert into public.suspensiones (usuario, hasta, motivo)
+      values (r, fin, 'Strike automático por reportes')
+    on conflict (usuario) do update set
+      motivo = case when public.suspensiones.hasta > excluded.hasta
+                    then public.suspensiones.motivo else excluded.motivo end,
+      hasta = greatest(public.suspensiones.hasta, excluded.hasta);
+    insert into public.alertas_admin (usuario, motivo)
+      values (r, 'Strike automático de 2 horas: 10 personas lo reportaron o bloquearon en 10 minutos');
+  end if;
+end $$;
+revoke execute on function public.registrar_queja(uuid, uuid, text) from public;
+
+create or replace function public.queja_trigger() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.registrar_queja(
+    coalesce(to_jsonb(new)->>'reportado', to_jsonb(new)->>'bloqueado')::uuid,
+    (to_jsonb(new)->>'quien')::uuid, tg_table_name);
+  return null;
+end $$;
+create or replace trigger queja_trigger after insert on public.reportes
+  for each row execute function public.queja_trigger();
+create or replace trigger queja_trigger after insert on public.reportes_privado
+  for each row execute function public.queja_trigger();
+create or replace trigger queja_trigger after insert on public.reportes_perfil
+  for each row execute function public.queja_trigger();
+create or replace trigger queja_trigger after insert on public.reportes_medio
+  for each row execute function public.queja_trigger();
+create or replace trigger queja_trigger after insert on public.reportes_comentario
+  for each row execute function public.queja_trigger();
+create or replace trigger queja_trigger after insert on public.bloqueos
+  for each row execute function public.queja_trigger();
+
+-- MUSICA EN PRIVADOS Y GRUPOS (solo enlaces de servicios conocidos)
+create or replace function public.enlace_musica(t text) returns boolean
+language sql immutable set search_path = '' as $$
+  select char_length(coalesce(t, '')) <= 300 and coalesce(t, '') ~* '^https://(open\.spotify\.com|spotify\.link|music\.youtube\.com|www\.youtube\.com|youtube\.com|m\.youtube\.com|youtu\.be|music\.apple\.com|soundcloud\.com|on\.soundcloud\.com|www\.deezer\.com|deezer\.page\.link)/[^[:space:]]+$';
+$$;
+do $$ begin
+  alter table public.privados drop constraint if exists privados_tipo_check;
+  alter table public.privados add constraint privados_tipo_check
+    check (tipo in ('foto', 'video', 'audio', 'musica'));
+end $$;
+create or replace function public.preparar_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; o public.perfiles; r public.privados; razon text;
+begin
+  new.de := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.leido := false;
+  new.par := least(new.de::text, new.para::text) || ':' || greatest(new.de::text, new.para::text);
+  new.texto := trim(coalesce(new.texto, ''));
+  if exists (select 1 from public.suspensiones s where s.usuario = new.de and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  select * into p from public.perfiles where id = new.de;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  select * into o from public.perfiles where id = new.para;
+  if not found or public.bloqueo_entre(new.de, new.para) then
+    raise exception 'No puedes escribirle a esta persona';
+  end if;
+  if not o.privados and not exists (select 1 from public.privados m where m.de = new.para and m.para = new.de) then
+    raise exception 'Esta persona no recibe mensajes privados';
+  end if;
+  if new.tipo = 'musica' and new.archivo is null then
+    if not public.enlace_musica(new.texto) then
+      raise exception 'Ese enlace de música no es válido';
+    end if;
+    new.sticker := null;
+  elsif new.archivo is not null then
+    razon := public.archivos_privado(new.para);
+    if razon <> '' then raise exception '%', razon; end if;
+    if new.tipo is null or not starts_with(new.archivo, new.de::text || '/' || new.para::text || '/') then
+      raise exception 'Archivo no válido';
+    end if;
+    new.texto := '';
+    new.sticker := null;
+  elsif new.sticker is not null then
+    if new.sticker like 'c:%' and greatest(p.nacimiento, o.nacimiento) > current_date - interval '16 years' then
+      raise exception 'En privado, los stickers personalizados son solo entre mayores de 16';
+    end if;
+    new.sticker := public.resolver_sticker(new.sticker, new.de);
+    new.texto := '';
+    new.tipo := null;
+  elsif new.texto = '' then
+    raise exception 'Escribe algo';
+  else
+    new.tipo := null;
+  end if;
+  if exists (select 1 from public.privados m where m.de = new.de and m.creado > now() - interval '700 milliseconds') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  new.marco := p.marco;
+  new.respuesta_nombre := null;
+  new.respuesta_texto := null;
+  if new.respuesta_a is not null then
+    select * into r from public.privados where id = new.respuesta_a and par = new.par and not oculto;
+    if found then
+      new.respuesta_nombre := r.nombre;
+      new.respuesta_texto := case when r.tipo is not null then case when r.tipo = 'musica' then 'Música' else initcap(r.tipo) end
+        when r.sticker is not null then 'Sticker' else left(r.texto, 90) end;
+    else
+      new.respuesta_a := null;
+    end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.procesar_reporte_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare m public.privados;
+begin
+  select * into m from public.privados where id = new.mensaje;
+  if not found or m.para is distinct from auth.uid() then raise exception 'No se puede reportar'; end if;
+  new.quien := auth.uid();
+  new.reportado := m.de;
+  new.texto := m.texto;
+  new.sticker := m.sticker;
+  new.archivo := m.archivo;
+  new.creado := now();
+  if new.motivo in ('Contenido sexual', 'Abuso infantil o zoofilia') then
+    update public.stickers set aprobado = false where 'c:' || ruta = m.sticker;
+    update public.privados set oculto = true, texto = '', sticker = null, archivo = null where id = m.id;
+  end if;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (m.de, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  return new;
+end $$;
+
+create or replace function public.mis_privados()
+returns table (otro uuid, nombre text, color bigint, foto text, ultimo text, creado timestamptz, sin_leer integer, racha integer)
+language sql stable security definer set search_path = '' as $$
+  with mios as (
+    select m.*, case when m.de = auth.uid() then m.para else m.de end as con
+    from public.privados m
+    where (m.de = auth.uid() or m.para = auth.uid()) and not public.bloqueo_entre(m.de, m.para)
+  ),
+  ult as (select distinct on (con) * from mios order by con, id desc),
+  dias as (
+    select con, (mios.creado at time zone 'America/Mexico_City')::date as d
+    from mios group by 1, 2 having count(distinct de) = 2
+  ),
+  grupos as (
+    select con, d, d - (row_number() over (partition by con order by d))::integer as g from dias
+  ),
+  rachas as (
+    select con, count(*)::integer as n from grupos group by con, g
+    having max(d) >= (now() at time zone 'America/Mexico_City')::date - 1
+  )
+  select u.con, p.nombre, p.color, p.foto,
+    case when u.oculto then 'Mensaje oculto' when u.tipo is not null then initcap(u.tipo)
+         when u.sticker is not null then 'Sticker' else u.texto end,
+    u.creado,
+    (select count(*)::integer from mios x where x.con = u.con and x.para = auth.uid() and not x.leido),
+    coalesce(r.n, 0)
+  from ult u
+  join public.perfiles p on p.id = u.con
+  left join rachas r on r.con = u.con
+  order by u.id desc;
+$$;
+create or replace function public.mis_privados()
+returns table (otro uuid, nombre text, color bigint, foto text, ultimo text, creado timestamptz, sin_leer integer, racha integer)
+language sql stable security definer set search_path = '' as $$
+  with mios as (
+    select m.*, case when m.de = auth.uid() then m.para else m.de end as con
+    from public.privados m
+    where (m.de = auth.uid() or m.para = auth.uid()) and not public.bloqueo_entre(m.de, m.para)
+  ),
+  ult as (select distinct on (con) * from mios order by con, id desc),
+  dias as (
+    select con, (mios.creado at time zone 'America/Mexico_City')::date as d
+    from mios group by 1, 2 having count(distinct de) = 2
+  ),
+  grupos as (
+    select con, d, d - (row_number() over (partition by con order by d))::integer as g from dias
+  ),
+  rachas as (
+    select con, count(*)::integer as n from grupos group by con, g
+    having max(d) >= (now() at time zone 'America/Mexico_City')::date - 1
+  )
+  select u.con, p.nombre, p.color, p.foto,
+    case when u.oculto then 'Mensaje oculto' when u.tipo is not null then case when u.tipo = 'musica' then 'Música' else initcap(u.tipo) end
+         when u.sticker is not null then 'Sticker' else u.texto end,
+    u.creado,
+    (select count(*)::integer from mios x where x.con = u.con and x.para = auth.uid() and not x.leido),
+    coalesce(r.n, 0)
+  from ult u
+  join public.perfiles p on p.id = u.con
+  left join rachas r on r.con = u.con
+  order by u.id desc;
+$$;
+
+-- GRUPOS
+create table if not exists public.grupos (
+  id bigint generated always as identity primary key,
+  nombre text not null check (char_length(trim(nombre)) between 1 and 30),
+  descripcion text not null default '' check (char_length(descripcion) <= 120),
+  foto text,
+  creador uuid not null references auth.users on delete cascade,
+  creado timestamptz not null default now()
+);
+create table if not exists public.grupo_miembros (
+  grupo bigint not null references public.grupos on delete cascade,
+  usuario uuid not null references auth.users on delete cascade,
+  rol text not null default 'miembro' check (rol in ('admin', 'miembro')),
+  desde timestamptz not null default now(),
+  leido timestamptz not null default now(),
+  primary key (grupo, usuario)
+);
+create index if not exists grupo_miembros_usuario_idx on public.grupo_miembros (usuario);
+create table if not exists public.grupo_mensajes (
+  id bigint generated always as identity primary key,
+  grupo bigint not null references public.grupos on delete cascade,
+  autor uuid not null default auth.uid() references auth.users on delete cascade,
+  nombre text not null default '',
+  color bigint not null default 4293455093,
+  foto text,
+  marco text not null default 'ninguno',
+  texto text not null default '' check (char_length(texto) <= 500),
+  sticker text,
+  tipo text check (tipo in ('musica')),
+  archivo text,
+  respuesta_a bigint references public.grupo_mensajes on delete set null,
+  respuesta_nombre text,
+  respuesta_texto text,
+  oculto boolean not null default false,
+  creado timestamptz not null default now()
+);
+create index if not exists grupo_mensajes_idx on public.grupo_mensajes (grupo, id);
+create table if not exists public.reportes_grupo (
+  id bigint generated always as identity primary key,
+  mensaje bigint references public.grupo_mensajes on delete set null,
+  grupo bigint,
+  quien uuid not null default auth.uid() references auth.users on delete cascade,
+  reportado uuid,
+  motivo text not null check (motivo in ('Insultos', 'Spam', 'Acoso', 'Contenido sexual', 'Abuso infantil o zoofilia')),
+  texto text,
+  creado timestamptz not null default now(),
+  unique (mensaje, quien)
+);
+alter table public.grupos enable row level security;
+alter table public.grupo_miembros enable row level security;
+alter table public.grupo_mensajes enable row level security;
+alter table public.reportes_grupo enable row level security;
+
+create or replace function public.es_miembro(g bigint) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.grupo_miembros where grupo = g and usuario = auth.uid());
+$$;
+create or replace function public.es_admin_grupo(g bigint) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.grupo_miembros where grupo = g and usuario = auth.uid() and rol = 'admin');
+$$;
+revoke execute on function public.es_miembro(bigint) from public;
+revoke execute on function public.es_admin_grupo(bigint) from public;
+grant execute on function public.es_miembro(bigint) to authenticated;
+grant execute on function public.es_admin_grupo(bigint) to authenticated;
+
+drop policy if exists "ver mis grupos" on public.grupos;
+create policy "ver mis grupos" on public.grupos for select to authenticated
+  using (public.es_miembro(id));
+drop policy if exists "ver miembros" on public.grupo_miembros;
+create policy "ver miembros" on public.grupo_miembros for select to authenticated
+  using (public.es_miembro(grupo));
+drop policy if exists "leer grupo" on public.grupo_mensajes;
+create policy "leer grupo" on public.grupo_mensajes for select to authenticated
+  using (public.es_miembro(grupo) and not public.bloqueo_entre((select auth.uid()), autor));
+drop policy if exists "escribir grupo" on public.grupo_mensajes;
+create policy "escribir grupo" on public.grupo_mensajes for insert to authenticated
+  with check (autor = (select auth.uid()) and public.es_miembro(grupo));
+drop policy if exists "reportar grupo" on public.reportes_grupo;
+create policy "reportar grupo" on public.reportes_grupo for insert to authenticated
+  with check (quien = (select auth.uid()));
+grant select on public.grupos, public.grupo_miembros, public.grupo_mensajes to authenticated;
+grant insert (grupo, texto, sticker, tipo, respuesta_a) on public.grupo_mensajes to authenticated;
+grant insert (mensaje, motivo) on public.reportes_grupo to authenticated;
+
+do $$ begin
+  alter publication supabase_realtime add table public.grupo_mensajes;
+exception when duplicate_object then null;
+end $$;
+
+create or replace function public.preparar_grupo_mensaje() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; r public.grupo_mensajes;
+begin
+  new.autor := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.archivo := null;
+  new.texto := trim(coalesce(new.texto, ''));
+  if exists (select 1 from public.suspensiones s where s.usuario = new.autor and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if not public.es_miembro(new.grupo) then raise exception 'No eres parte de este grupo'; end if;
+  select * into p from public.perfiles where id = new.autor;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if new.tipo = 'musica' then
+    if not public.enlace_musica(new.texto) then
+      raise exception 'Ese enlace de música no es válido';
+    end if;
+    new.sticker := null;
+  elsif new.sticker is not null then
+    new.sticker := public.resolver_sticker(new.sticker, new.autor);
+    new.texto := '';
+    new.tipo := null;
+  elsif new.texto = '' then
+    raise exception 'Escribe algo';
+  else
+    new.tipo := null;
+  end if;
+  if exists (select 1 from public.grupo_mensajes m where m.autor = new.autor and m.creado > now() - interval '700 milliseconds') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  new.marco := p.marco;
+  new.respuesta_nombre := null;
+  new.respuesta_texto := null;
+  if new.respuesta_a is not null then
+    select * into r from public.grupo_mensajes where id = new.respuesta_a and grupo = new.grupo and not oculto;
+    if found then
+      new.respuesta_nombre := r.nombre;
+      new.respuesta_texto := case when r.tipo = 'musica' then 'Música'
+        when r.sticker is not null then 'Sticker' else left(r.texto, 90) end;
+    else
+      new.respuesta_a := null;
+    end if;
+  end if;
+  return new;
+end $$;
+create or replace trigger limite_texto before insert on public.grupo_mensajes
+  for each row execute function public.limite_texto();
+create or replace trigger preparar_grupo_mensaje before insert on public.grupo_mensajes
+  for each row execute function public.preparar_grupo_mensaje();
+
+create or replace function public.procesar_reporte_grupo() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare m public.grupo_mensajes;
+begin
+  select * into m from public.grupo_mensajes where id = new.mensaje;
+  if not found or m.autor = auth.uid() or not public.es_miembro(m.grupo) then
+    raise exception 'No se puede reportar';
+  end if;
+  new.quien := auth.uid();
+  new.reportado := m.autor;
+  new.grupo := m.grupo;
+  new.texto := m.texto;
+  new.creado := now();
+  if new.motivo in ('Contenido sexual', 'Abuso infantil o zoofilia') then
+    update public.grupo_mensajes set oculto = true, texto = '', sticker = null, tipo = null where id = m.id;
+  end if;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (m.autor, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  return new;
+end $$;
+create or replace trigger procesar_reporte_grupo before insert on public.reportes_grupo
+  for each row execute function public.procesar_reporte_grupo();
+create or replace trigger queja_trigger after insert on public.reportes_grupo
+  for each row execute function public.queja_trigger();
+
+create or replace function public.crear_grupo(n text, d text default '') returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare g bigint;
+begin
+  if auth.uid() is null or not exists (select 1 from public.perfiles where id = auth.uid()) then
+    raise exception 'Primero guarda tu perfil';
+  end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = auth.uid() and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if (select count(*) from public.grupos where creador = auth.uid()) >= 5 then
+    raise exception 'Máximo 5 grupos creados por persona';
+  end if;
+  insert into public.grupos (nombre, descripcion, creador) values (trim(n), trim(coalesce(d, '')), auth.uid())
+    returning id into g;
+  insert into public.grupo_miembros (grupo, usuario, rol) values (g, auth.uid(), 'admin');
+  return g;
+end $$;
+
+create or replace function public.grupo_agregar(g bigint, c text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare o public.perfiles;
+begin
+  if not public.es_admin_grupo(g) then raise exception 'Solo los admins pueden agregar gente'; end if;
+  select * into o from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if public.bloqueo_entre(auth.uid(), o.id) then raise exception 'No puedes agregar a esta persona'; end if;
+  if not o.privados then raise exception 'Esta persona no recibe mensajes privados ni invitaciones'; end if;
+  if public.grupo_edad(o.id) = 2 and public.grupo_edad(auth.uid()) < 2
+     or public.grupo_edad(o.id) < 2 and public.grupo_edad(auth.uid()) = 2 then
+    raise exception 'Los grupos no pueden mezclar mayores y menores de 18';
+  end if;
+  if exists (select 1 from public.grupo_miembros where grupo = g and usuario = o.id) then
+    raise exception 'Ya está en el grupo';
+  end if;
+  if (select count(*) from public.grupo_miembros where grupo = g) >= 30 then
+    raise exception 'El grupo ya tiene 30 personas';
+  end if;
+  insert into public.grupo_miembros (grupo, usuario) values (g, o.id);
+  return o.nombre;
+end $$;
+
+create or replace function public.grupo_quitar(g bigint, u uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare es_creador boolean; rol_u text;
+begin
+  if not public.es_admin_grupo(g) then raise exception 'Solo los admins pueden quitar gente'; end if;
+  if u = auth.uid() then raise exception 'Para irte usa "Salir del grupo"'; end if;
+  select rol into rol_u from public.grupo_miembros where grupo = g and usuario = u;
+  es_creador := exists (select 1 from public.grupos where id = g and creador = auth.uid());
+  if rol_u = 'admin' and not es_creador then raise exception 'Solo quien creó el grupo puede quitar a otro admin'; end if;
+  delete from public.grupo_miembros where grupo = g and usuario = u;
+end $$;
+
+create or replace function public.grupo_rol(g bigint, u uuid, es_admin boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin_grupo(g) then raise exception 'Solo los admins pueden hacer esto'; end if;
+  if exists (select 1 from public.grupos where id = g and creador = u) then
+    raise exception 'Quien creó el grupo siempre es admin';
+  end if;
+  update public.grupo_miembros set rol = case when es_admin then 'admin' else 'miembro' end
+    where grupo = g and usuario = u;
+end $$;
+
+create or replace function public.salir_grupo(g bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.grupo_miembros where grupo = g and usuario = auth.uid();
+  if not exists (select 1 from public.grupo_miembros where grupo = g) then
+    delete from public.grupos where id = g;
+  elsif not exists (select 1 from public.grupo_miembros where grupo = g and rol = 'admin') then
+    update public.grupo_miembros set rol = 'admin'
+      where grupo = g and usuario = (select usuario from public.grupo_miembros
+        where grupo = g order by desde limit 1);
+  end if;
+end $$;
+
+create or replace function public.grupo_editar(g bigint, n text, d text, f text, cambiar_foto boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin_grupo(g) then raise exception 'Solo los admins pueden editar el grupo'; end if;
+  if cambiar_foto and f is not null and not starts_with(f, auth.uid()::text || '/') then
+    raise exception 'Foto no válida';
+  end if;
+  update public.grupos set nombre = trim(n), descripcion = trim(coalesce(d, '')),
+    foto = case when cambiar_foto then f else foto end
+  where id = g;
+end $$;
+
+create or replace function public.borrar_grupo(g bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.grupos where id = g and creador = auth.uid()) then
+    raise exception 'Solo quien creó el grupo puede borrarlo';
+  end if;
+  delete from public.grupos where id = g;
+end $$;
+
+create or replace function public.leer_grupo(g bigint) returns void
+language sql security definer set search_path = '' as $$
+  update public.grupo_miembros set leido = now() where grupo = g and usuario = auth.uid();
+$$;
+
+create or replace function public.mis_grupos()
+returns table (id bigint, nombre text, foto text, ultimo text, creado timestamptz, sin_leer integer, rol text, miembros integer)
+language sql stable security definer set search_path = '' as $$
+  select g.id, g.nombre, g.foto,
+    coalesce((select case when m.oculto then 'Mensaje oculto' when m.tipo = 'musica' then 'Música'
+        when m.sticker is not null then 'Sticker' else m.nombre || ': ' || m.texto end
+      from public.grupo_mensajes m where m.grupo = g.id order by m.id desc limit 1), 'Grupo nuevo'),
+    coalesce((select max(m.creado) from public.grupo_mensajes m where m.grupo = g.id), g.creado),
+    (select count(*)::integer from public.grupo_mensajes m
+      where m.grupo = g.id and m.autor <> auth.uid() and m.creado > gm.leido),
+    gm.rol,
+    (select count(*)::integer from public.grupo_miembros x where x.grupo = g.id)
+  from public.grupos g join public.grupo_miembros gm on gm.grupo = g.id and gm.usuario = auth.uid()
+  order by 5 desc;
+$$;
+
+create or replace function public.miembros_grupo(g bigint)
+returns table (usuario uuid, nombre text, foto text, color bigint, rol text, codigo text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, m.rol, p.codigo
+  from public.grupo_miembros m join public.perfiles p on p.id = m.usuario
+  where m.grupo = g and public.es_miembro(g)
+  order by (m.rol = 'admin') desc, m.desde;
+$$;
+revoke execute on function public.crear_grupo(text, text) from public;
+revoke execute on function public.grupo_agregar(bigint, text) from public;
+revoke execute on function public.grupo_quitar(bigint, uuid) from public;
+revoke execute on function public.grupo_rol(bigint, uuid, boolean) from public;
+revoke execute on function public.salir_grupo(bigint) from public;
+revoke execute on function public.grupo_editar(bigint, text, text, text, boolean) from public;
+revoke execute on function public.borrar_grupo(bigint) from public;
+revoke execute on function public.leer_grupo(bigint) from public;
+revoke execute on function public.mis_grupos() from public;
+revoke execute on function public.miembros_grupo(bigint) from public;
+grant execute on function public.crear_grupo(text, text) to authenticated;
+grant execute on function public.grupo_agregar(bigint, text) to authenticated;
+grant execute on function public.grupo_quitar(bigint, uuid) to authenticated;
+grant execute on function public.grupo_rol(bigint, uuid, boolean) to authenticated;
+grant execute on function public.salir_grupo(bigint) to authenticated;
+grant execute on function public.grupo_editar(bigint, text, text, text, boolean) to authenticated;
+grant execute on function public.borrar_grupo(bigint) to authenticated;
+grant execute on function public.leer_grupo(bigint) to authenticated;
+grant execute on function public.mis_grupos() to authenticated;
+grant execute on function public.miembros_grupo(bigint) to authenticated;
+
+-- PANEL DE ADMIN (solo cuentas con admin = true)
+drop policy if exists "admin ve medios" on storage.objects;
+create policy "admin ve medios" on storage.objects for select to authenticated
+  using (bucket_id = 'medios' and public.soy_admin());
+
+create or replace function public.admin_conteo() returns table (pendientes integer, alertas integer)
+language sql stable security definer set search_path = '' as $$
+  select
+    (select count(*)::integer from public.medios where not aprobado)
+      + (select count(*)::integer from public.stickers where not aprobado),
+    (select count(*)::integer from public.alertas_admin where not visto)
+  where public.soy_admin();
+$$;
+
+create or replace function public.admin_pendientes()
+returns table (clase text, id bigint, dueno uuid, nombre text, codigo text, tipo text, ruta text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select 'medio', m.id, m.dueno, p.nombre, p.codigo, m.tipo, m.ruta, m.creado
+  from public.medios m join public.perfiles p on p.id = m.dueno
+  where not m.aprobado and public.soy_admin()
+  union all
+  select 'sticker', s.id, s.dueno, p.nombre, p.codigo, 'sticker', s.ruta, s.creado
+  from public.stickers s join public.perfiles p on p.id = s.dueno
+  where not s.aprobado and public.soy_admin()
+  order by 8;
+$$;
+
+create or replace function public.admin_decidir(clase text, i bigint, ok boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  if clase = 'medio' then
+    if ok then update public.medios set aprobado = true where id = i;
+    else delete from public.medios where id = i; end if;
+  elsif clase = 'sticker' then
+    if ok then update public.stickers set aprobado = true where id = i;
+    else delete from public.stickers where id = i; end if;
+  end if;
+end $$;
+
+create or replace function public.admin_alertas()
+returns table (id bigint, usuario uuid, nombre text, codigo text, motivo text, visto boolean, creado timestamptz, hasta timestamptz, strikes integer)
+language sql stable security definer set search_path = '' as $$
+  select a.id, a.usuario, p.nombre, p.codigo, a.motivo, a.visto, a.creado, s.hasta,
+    (select count(*)::integer from public.strikes x where x.usuario = a.usuario)
+  from public.alertas_admin a
+  left join public.perfiles p on p.id = a.usuario
+  left join public.suspensiones s on s.usuario = a.usuario
+  where public.soy_admin()
+  order by a.id desc limit 50;
+$$;
+
+create or replace function public.admin_visto() returns void
+language sql security definer set search_path = '' as $$
+  update public.alertas_admin set visto = true where public.soy_admin();
+$$;
+
+create or replace function public.admin_reportes()
+returns table (clase text, reportado uuid, nombre text, codigo text, motivo text, texto text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select t.clase, t.reportado, p.nombre, p.codigo, t.motivo, t.texto, t.creado from (
+    select 'chat general' as clase, r.reportado, r.motivo, r.texto, r.creado from public.reportes r
+    union all select 'privado', r.reportado, r.motivo, r.texto, r.creado from public.reportes_privado r
+    union all select 'perfil', r.reportado, r.motivo, r.descripcion, r.creado from public.reportes_perfil r
+    union all select 'foto/video', r.reportado, r.motivo, r.ruta, r.creado from public.reportes_medio r
+    union all select 'comentario', r.reportado, r.motivo, r.texto, r.creado from public.reportes_comentario r
+    union all select 'grupo', r.reportado, r.motivo, r.texto, r.creado from public.reportes_grupo r
+  ) t left join public.perfiles p on p.id = t.reportado
+  where public.soy_admin()
+  order by t.creado desc limit 80;
+$$;
+
+create or replace function public.admin_suspendidos()
+returns table (usuario uuid, nombre text, codigo text, hasta timestamptz, motivo text)
+language sql stable security definer set search_path = '' as $$
+  select s.usuario, p.nombre, p.codigo, s.hasta, s.motivo
+  from public.suspensiones s left join public.perfiles p on p.id = s.usuario
+  where s.hasta > now() and public.soy_admin()
+  order by s.hasta;
+$$;
+
+-- horas = 0 es para siempre
+create or replace function public.admin_suspender(c text, horas integer, m text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u public.perfiles;
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  select * into u from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if u.admin then raise exception 'No puedes suspender a otro admin'; end if;
+  insert into public.suspensiones (usuario, hasta, motivo)
+  values (u.id, case when horas <= 0 then 'infinity'::timestamptz else now() + make_interval(hours => horas) end,
+    coalesce(nullif(trim(m), ''), 'Decisión del admin'))
+  on conflict (usuario) do update set hasta = excluded.hasta, motivo = excluded.motivo;
+  return u.nombre;
+end $$;
+
+create or replace function public.admin_levantar(u uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  delete from public.suspensiones where usuario = u;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['admin_conteo()', 'admin_pendientes()', 'admin_decidir(text, bigint, boolean)',
+    'admin_alertas()', 'admin_visto()', 'admin_reportes()', 'admin_suspendidos()',
+    'admin_suspender(text, integer, text)', 'admin_levantar(uuid)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

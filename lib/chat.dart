@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'apoyo.dart';
 import 'avisos.dart';
 import 'conversacion.dart';
 import 'estilo.dart';
@@ -117,6 +118,14 @@ class _ChatState extends State<Chat> {
                 ),
               ),
           ]),
+          ListTile(
+            leading: const Icon(Icons.favorite),
+            title: const Text('Apoyar el proyecto'),
+            onTap: () {
+              Navigator.pop(hoja);
+              abrir<void>(context, const Apoyo());
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.block),
             title: const Text('Personas bloqueadas'),

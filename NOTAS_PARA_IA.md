@@ -22,3 +22,8 @@ Lo último (v0.1.16) NO se probó en celular: revisar bugs visuales (recorte, ga
 
 ## Cómo trabajar
 1. `git pull`, editar, commit, `git push` a main. 2. Esperar el build en la pestaña Actions. 3. Si falla, ver el log (errores típicos de Dart: `num` vs `double`, getters de tema dentro de `const`, casts en ternarios). 4. Si cambia la base, editar todo.sql (idempotente) y avisar al usuario que lo pegue completo.
+
+## v0.1.17 (versión 5)
+Agregado: ID público de 8 números (perfiles.codigo, búsqueda por ID), panel de admin dentro de la app (perfiles.admin = true; pendientes de fotos/videos/stickers, alertas, reportes, suspendidos; archivo lib/admin.dart), strikes automáticos (10 personas distintas reportan o bloquean a alguien en 10 min = suspensión de 2 horas + alerta al admin; tablas quejas, strikes, alertas_admin), límites (diario 8 fotos y 2 videos; perfil 4 fotos y 2 videos; archivos máx 15 MB), música compartida por enlace en privados y grupos (lib/musica.dart, oEmbed sin claves), grupos (lib/grupos.dart; tablas grupos, grupo_miembros, grupo_mensajes, reportes_grupo; solo texto/stickers/música; no mezclan mayores y menores de 18; máx 30 personas y 5 grupos creados por persona), pantalla de donaciones (lib/apoyo.dart), teclado se baja al cambiar de pantalla, Fondo reacciona al cambio de tema.
+Para hacerse admin: en Supabase SQL Editor: update public.perfiles set admin = true where codigo = 'EL_ID_DE_8_NUMEROS';
+Pendiente: aviso al celular del admin (push con Firebase), probar todo en celular.

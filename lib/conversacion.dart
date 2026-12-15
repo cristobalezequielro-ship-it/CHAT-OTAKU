@@ -15,6 +15,7 @@ import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
+import 'musica.dart';
 import 'perfil.dart';
 import 'stickers.dart';
 
@@ -28,9 +29,10 @@ const motivos = [
 
 /// Mensajes del chat general (otro == null) o de un chat privado
 class Conversacion extends StatefulWidget {
-  const Conversacion({super.key, required this.usuario, this.otro});
+  const Conversacion({super.key, required this.usuario, this.otro, this.grupo});
   final User usuario;
   final String? otro;
+  final int? grupo;
 
   @override
   State<Conversacion> createState() => _ConversacionState();
@@ -53,7 +55,9 @@ class _ConversacionState extends State<Conversacion>
   Uint8List? vistaPrevia;
 
   bool get privado => widget.otro != null;
-  String get tabla => privado ? 'privados' : 'mensajes';
+  bool get esGrupo => widget.grupo != null;
+  String get tabla =>
+      privado ? 'privados' : (esGrupo ? 'grupo_mensajes' : 'mensajes');
 
   @override
   bool get wantKeepAlive => true;
@@ -86,6 +90,13 @@ class _ConversacionState extends State<Conversacion>
           .from('privados')
           .stream(primaryKey: ['id'])
           .eq('par', par.join(':'))
+          .order('id', ascending: false)
+          .limit(100);
+    } else if (esGrupo) {
+      mensajes = db
+          .from('grupo_mensajes')
+          .stream(primaryKey: ['id'])
+          .eq('grupo', widget.grupo!)
           .order('id', ascending: false)
           .limit(100);
     } else {
@@ -124,6 +135,7 @@ class _ConversacionState extends State<Conversacion>
       await db.from(tabla).insert({
         ...datos,
         if (privado) 'para': widget.otro,
+        if (esGrupo) 'grupo': widget.grupo,
         if (respondiendo != null) 'respuesta_a': respondiendo!['id'],
       });
       respondiendo = null;
@@ -168,8 +180,8 @@ class _ConversacionState extends State<Conversacion>
 
   Future<void> subir(
       Uint8List bytes, String extension, String clase, String tipo) async {
-    if (bytes.length > 20 * 1024 * 1024) {
-      avisar(context, 'El archivo pesa más de 20 MB');
+    if (bytes.length > 15 * 1024 * 1024) {
+      avisar(context, 'El archivo pesa más de 15 MB');
       return;
     }
     setState(() => subiendo = true);
@@ -245,6 +257,13 @@ class _ConversacionState extends State<Conversacion>
     }
   }
 
+  Future<void> compartirMusica() async {
+    FocusScope.of(context).unfocus();
+    final enlace = await pedirEnlaceMusica(context);
+    if (enlace == null || enlace.isEmpty || !mounted) return;
+    await insertar({'tipo': 'musica', 'texto': enlace});
+  }
+
   Future<void> grabar() async {
     FocusScope.of(context).unfocus();
     if (!await sePuedenArchivos() || !mounted) return;
@@ -308,7 +327,9 @@ class _ConversacionState extends State<Conversacion>
     if (motivo == null) return;
     try {
       await db
-          .from(privado ? 'reportes_privado' : 'reportes')
+          .from(privado
+              ? 'reportes_privado'
+              : (esGrupo ? 'reportes_grupo' : 'reportes'))
           .insert({'mensaje': id, 'motivo': motivo});
       if (mounted) avisar(context, 'Reporte enviado');
     } catch (e) {
@@ -414,6 +435,8 @@ class _ConversacionState extends State<Conversacion>
                 if (archivo != null && tipo != null)
                   ArchivoPrivado(
                       key: ValueKey(archivo), tipo: tipo, ruta: archivo)
+                else if (tipo == 'musica' && !tapado)
+                  TarjetaMusica(url: m['texto'] as String)
                 else if (sticker != null)
                   StickerImagen(sticker, lado: 120)
                 else
@@ -580,6 +603,13 @@ class _ConversacionState extends State<Conversacion>
               icon: Icon(Icons.emoji_emotions_outlined,
                   color: conStickers ? morado : gris),
             ),
+            if (privado || esGrupo)
+              IconButton(
+                tooltip: 'Compartir música',
+                visualDensity: VisualDensity.compact,
+                onPressed: enviando ? null : compartirMusica,
+                icon: Icon(Icons.music_note_outlined, color: gris),
+              ),
             if (privado)
               IconButton(
                 tooltip: 'Foto o video',

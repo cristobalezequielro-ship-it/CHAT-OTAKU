@@ -119,8 +119,8 @@ class _DiarioState extends State<Diario> {
                 maxHeight: 1280,
                 imageQuality: 80);
         if (archivo == null) return;
-        if (await archivo.length() > 20 * 1024 * 1024) {
-          throw 'El archivo pesa más de 20 MB';
+        if (await archivo.length() > 15 * 1024 * 1024) {
+          throw 'El archivo pesa más de 15 MB';
         }
         final nombre = archivo.path.toLowerCase();
         var extension = video ? 'mp4' : 'jpg';
@@ -285,11 +285,11 @@ class _DiarioState extends State<Diario> {
       ),
       Row(children: [
         IconButton(
-            tooltip: 'Subir foto',
+            tooltip: 'Subir foto (máximo 8)',
             onPressed: ocupado ? null : () => subir(false),
             icon: const Icon(Icons.photo)),
         IconButton(
-            tooltip: 'Subir video',
+            tooltip: 'Subir video (máximo 2)',
             onPressed: ocupado ? null : () => subir(true),
             icon: const Icon(Icons.videocam)),
         const Spacer(),

@@ -5,9 +5,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'adornos.dart';
+import 'admin.dart';
+import 'apoyo.dart';
 import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
+import 'grupos.dart';
 import 'main.dart';
 import 'marcos.dart';
 import 'muro.dart';
@@ -151,6 +154,46 @@ class _VerPerfilState extends State<VerPerfil> {
     }
   }
 
+  Future<void> buscarPorId() async {
+    final campo = TextEditingController();
+    final c = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Buscar por ID'),
+        content: TextField(
+          controller: campo,
+          autofocus: true,
+          maxLength: 8,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'ID de 8 números'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, campo.text.trim()),
+              child: const Text('Buscar')),
+        ],
+      ),
+    );
+    campo.dispose();
+    if (c == null || c.isEmpty || !mounted) return;
+    try {
+      final filas = await db.rpc('buscar_codigo', params: {'c': c}) as List;
+      if (!mounted) return;
+      if (filas.isEmpty) {
+        avisar(context, 'No encontré a nadie con ese ID');
+        return;
+      }
+      final f = filas.first as Map;
+      await abrir<void>(
+          context, VerPerfil(id: f['id'] as String, usuario: widget.usuario));
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   Widget contenido() {
     if (cargando) return const Center(child: CircularProgressIndicator());
     if (fallo) {
@@ -184,6 +227,7 @@ class _VerPerfilState extends State<VerPerfil> {
     final animacion = p['animacion'] as String? ?? 'ninguna';
     final tono = (p['color_animacion'] as num?)?.toInt() ?? colorAuto;
     final comparte = p['comparte_diario'] as bool? ?? false;
+    final codigo = p['codigo'] as String?;
     final portadaPerfil = Stack(fit: StackFit.expand, children: [
       AnimatedSwitcher(
         duration: const Duration(milliseconds: 500),
@@ -230,6 +274,13 @@ class _VerPerfilState extends State<VerPerfil> {
                         if (genero != 'Prefiero no decir') genero,
                       ].join(' · '),
                       style: const TextStyle(color: Colors.white70)),
+                  if (codigo != null)
+                    GestureDetector(
+                      onTap: () => copiarId(context, codigo),
+                      child: Text('ID $codigo  ⧉',
+                          style: const TextStyle(
+                              color: Colors.white54, fontSize: 12)),
+                    ),
                 ],
               ),
             ),
@@ -266,6 +317,8 @@ class _VerPerfilState extends State<VerPerfil> {
                           Icons.palette,
                           'Estilo',
                           () => abrir<void>(context, const ElegirEstilo())),
+                      Sello(Icons.favorite, 'Apoyar',
+                          () => abrir<void>(context, const Apoyo())),
                     ]
                   : [
                       Sello(
@@ -314,6 +367,32 @@ class _VerPerfilState extends State<VerPerfil> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: barra(mio ? 'Mi perfil' : 'Perfil', acciones: [
+        if (mio)
+          ValueListenableBuilder<bool>(
+            valueListenable: esAdmin,
+            builder: (context, soy, _) => !soy
+                ? const SizedBox.shrink()
+                : ValueListenableBuilder<int>(
+                    valueListenable: conteoAdmin,
+                    builder: (context, n, _) => IconButton(
+                      tooltip: 'Panel de admin',
+                      onPressed: () async {
+                        await abrir<void>(context, const PanelAdmin());
+                        revisarAdmin();
+                      },
+                      icon: Badge(
+                          isLabelVisible: n > 0,
+                          label: Text('$n'),
+                          child: const Icon(Icons.admin_panel_settings)),
+                    ),
+                  ),
+          ),
+        if (mio)
+          IconButton(
+            tooltip: 'Buscar por ID',
+            onPressed: buscarPorId,
+            icon: const Icon(Icons.person_search),
+          ),
         if (mio)
           IconButton(
             tooltip: 'Cerrar sesión',

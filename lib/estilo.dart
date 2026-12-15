@@ -361,19 +361,23 @@ class Fondo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 450),
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.6),
-          radius: 1.2,
-          colors: [
-            Color.alphaBlend(tema.acento.withAlpha(38), tema.fondo),
-            tema.fondo
-          ],
-        ),
-      ),
+    return ValueListenableBuilder<Tema>(
+      valueListenable: temaActual,
       child: child,
+      builder: (context, actual, hijo) => AnimatedContainer(
+        duration: const Duration(milliseconds: 450),
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.6),
+            radius: 1.2,
+            colors: [
+              Color.alphaBlend(actual.acento.withAlpha(38), actual.fondo),
+              actual.fondo
+            ],
+          ),
+        ),
+        child: hijo,
+      ),
     );
   }
 }
@@ -397,9 +401,12 @@ AppBar barra(String texto,
 }
 
 Future<T?> abrir<T>(BuildContext context, Widget pagina) {
+  // Se baja el teclado para que no se quede flotando en la pantalla nueva
+  FocusManager.instance.primaryFocus?.unfocus();
   return Navigator.push<T>(
     context,
     PageRouteBuilder<T>(
+      opaque: true,
       transitionDuration: const Duration(milliseconds: 320),
       pageBuilder: (_, __, ___) => Fondo(child: pagina),
       transitionsBuilder: (_, animacion, __, hijo) {

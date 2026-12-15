@@ -92,11 +92,11 @@ class _GaleriaState extends State<Galeria> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
               leading: const Icon(Icons.photo),
-              title: const Text('Foto'),
+              title: const Text('Foto (máximo 4)'),
               onTap: () => Navigator.pop(hojaMenu, false)),
           ListTile(
               leading: const Icon(Icons.videocam),
-              title: const Text('Video'),
+              title: const Text('Video (máximo 2)'),
               onTap: () => Navigator.pop(hojaMenu, true)),
         ]),
       ),
@@ -114,8 +114,8 @@ class _GaleriaState extends State<Galeria> {
               maxHeight: 1280,
               imageQuality: 80);
       if (archivo == null || !mounted) return;
-      if (await archivo.length() > 20 * 1024 * 1024) {
-        throw 'El archivo pesa más de 20 MB';
+      if (await archivo.length() > 15 * 1024 * 1024) {
+        throw 'El archivo pesa más de 15 MB';
       }
       setState(() => subiendo = true);
       final nombre = archivo.path.toLowerCase();

@@ -22,6 +22,36 @@ final cambiosBloqueo = ValueNotifier<int>(0);
 final avisosNuevos = ValueNotifier<int>(0);
 final privadosNuevos = ValueNotifier<int>(0);
 
+/// Panel de admin: solo aparece para cuentas con admin = true
+final esAdmin = ValueNotifier<bool>(false);
+final conteoAdmin = ValueNotifier<int>(0);
+
+Future<void> revisarAdmin() async {
+  try {
+    final soy = await db.rpc('soy_admin') as bool;
+    esAdmin.value = soy;
+    if (soy) {
+      final filas = await db.rpc('admin_conteo') as List;
+      if (filas.isNotEmpty) {
+        final f = filas.first as Map;
+        conteoAdmin.value =
+            (f['pendientes'] as num).toInt() + (f['alertas'] as num).toInt();
+      }
+    }
+  } catch (_) {}
+}
+
+/// Baja el teclado al entrar o salir de cualquier pantalla o menú
+class QuitarTeclado extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      FocusManager.instance.primaryFocus?.unfocus();
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      FocusManager.instance.primaryFocus?.unfocus();
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: urlProyecto, anonKey: clavePublica);
@@ -68,7 +98,15 @@ class App extends StatelessWidget {
       locale: const Locale('es', 'MX'),
       supportedLocales: const [Locale('es', 'MX')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      builder: (context, child) => Fondo(child: child!),
+      navigatorObservers: [QuitarTeclado()],
+      builder: (context, child) => Fondo(
+        // Tocar fuera de un campo de texto baja el teclado
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child!,
+        ),
+      ),
       home: StreamBuilder<AuthState>(
         stream: db.auth.onAuthStateChange,
         builder: (context, estado) {
@@ -144,10 +182,14 @@ class _PrincipalState extends State<Principal> {
   int pestana = 0;
   final refrescarPerfil = ValueNotifier<int>(0);
   StreamSubscription<List<Map<String, dynamic>>>? avisos;
+  Timer? relojAdmin;
 
   @override
   void initState() {
     super.initState();
+    revisarAdmin();
+    relojAdmin =
+        Timer.periodic(const Duration(seconds: 60), (_) => revisarAdmin());
     avisos = db
         .from('avisos')
         .stream(primaryKey: ['id'])
@@ -164,6 +206,9 @@ class _PrincipalState extends State<Principal> {
   @override
   void dispose() {
     avisos?.cancel();
+    relojAdmin?.cancel();
+    esAdmin.value = false;
+    conteoAdmin.value = 0;
     avisosNuevos.value = 0;
     privadosNuevos.value = 0;
     super.dispose();
