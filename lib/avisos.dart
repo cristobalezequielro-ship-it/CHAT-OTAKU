@@ -13,6 +13,7 @@ const textosAviso = {
   'descripcion': 'cambió su descripción',
   'privado': 'te mandó un mensaje privado',
   'diario': 'abrió tu diario',
+  'comentario': 'comentó en tu perfil',
 };
 
 const textosAjuste = {
@@ -21,6 +22,7 @@ const textosAjuste = {
   'foto': 'Cuando alguien que sigo cambie su foto',
   'descripcion': 'Cuando alguien que sigo cambie su descripción',
   'privado': 'Cuando me manden un mensaje privado',
+  'comentario': 'Cuando comenten en mi perfil',
 };
 
 class Avisos extends StatefulWidget {
@@ -95,7 +97,9 @@ class _AvisosState extends State<Avisos> {
                                   nombre: a['nombre'] as String,
                                   foto: a['foto'] as String?)
                               : VerPerfil(
-                                  id: a['de'] as String,
+                                  id: a['tipo'] == 'comentario'
+                                      ? widget.usuario.id
+                                      : a['de'] as String,
                                   usuario: widget.usuario)),
                     ),
                 ]),

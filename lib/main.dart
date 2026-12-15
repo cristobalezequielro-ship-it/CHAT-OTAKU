@@ -142,7 +142,7 @@ class Principal extends StatefulWidget {
 
 class _PrincipalState extends State<Principal> {
   int pestana = 0;
-  int visitas = 0;
+  final refrescarPerfil = ValueNotifier<int>(0);
   StreamSubscription<List<Map<String, dynamic>>>? avisos;
 
   @override
@@ -169,15 +169,30 @@ class _PrincipalState extends State<Principal> {
     super.dispose();
   }
 
+  /// Las pestañas se desvanecen una en otra sin perder lo que había
+  Widget capa(int i, Widget hijo) {
+    final activa = pestana == i;
+    return IgnorePointer(
+      ignoring: !activa,
+      child: AnimatedOpacity(
+        opacity: activa ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: TickerMode(enabled: activa, child: hijo),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: pestana, children: [
-        Chat(usuario: widget.usuario),
-        VerPerfil(
-            key: ValueKey(visitas),
-            id: widget.usuario.id,
-            usuario: widget.usuario),
+      body: Stack(fit: StackFit.expand, children: [
+        capa(0, Chat(usuario: widget.usuario)),
+        capa(
+            1,
+            VerPerfil(
+                id: widget.usuario.id,
+                usuario: widget.usuario,
+                refrescar: refrescarPerfil)),
       ]),
       bottomNavigationBar: NavigationBar(
         backgroundColor: tema.fondo,
@@ -187,7 +202,8 @@ class _PrincipalState extends State<Principal> {
           FocusScope.of(context).unfocus();
           setState(() {
             pestana = i;
-            if (i == 1) visitas++;
+            FocusManager.instance.primaryFocus?.unfocus();
+            if (i == 1) refrescarPerfil.value++;
           });
         },
         destinations: [

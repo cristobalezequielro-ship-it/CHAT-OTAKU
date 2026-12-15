@@ -1,13 +1,18 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'adornos.dart';
+import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'marcos.dart';
+import 'muro.dart';
 import 'privados.dart';
+import 'recortar.dart';
 
 const generos = ['Hombre', 'Mujer', 'Otro', 'Prefiero no decir'];
 const motivosPerfil = [
@@ -21,7 +26,10 @@ const motivosPerfil = [
 
 /// El perfil tal como lo ven las demás personas
 class VerPerfil extends StatefulWidget {
-  const VerPerfil({super.key, required this.id, required this.usuario});
+  const VerPerfil(
+      {super.key, required this.id, required this.usuario, this.refrescar});
+  /// Cambia cuando hay que volver a leer el perfil, sin parpadear
+  final ValueNotifier<int>? refrescar;
   final String id;
   final User usuario;
 
@@ -40,10 +48,20 @@ class _VerPerfilState extends State<VerPerfil> {
   @override
   void initState() {
     super.initState();
+    widget.refrescar?.addListener(cargar);
     cargar();
   }
 
+  @override
+  void dispose() {
+    widget.refrescar?.removeListener(cargar);
+    super.dispose();
+  }
+
+  int vez = 0;
+
   Future<void> cargar() async {
+    vez++;
     try {
       final filas =
           await db.rpc('perfil_publico', params: {'u': widget.id}) as List;
@@ -164,118 +182,132 @@ class _VerPerfilState extends State<VerPerfil> {
     final foto = p['foto'] as String?;
     final fondo = p['fondo'] as String?;
     final animacion = p['animacion'] as String? ?? 'ninguna';
+    final tono = (p['color_animacion'] as num?)?.toInt() ?? colorAuto;
     final comparte = p['comparte_diario'] as bool? ?? false;
-    return ListView(children: [
-      SizedBox(
-        height: 320,
-        child: Esquinas(
-          child: Stack(fit: StackFit.expand, children: [
-            PortadaPerfil(fondo: fondo, animacion: animacion),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0xE6000000)],
-                  stops: [0.35, 1],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 22,
-              right: 22,
-              bottom: 22,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+    final portadaPerfil = Stack(fit: StackFit.expand, children: [
+      AnimatedSwitcher(
+        duration: const Duration(milliseconds: 500),
+        child: PortadaPerfil(
+            key: ValueKey('$fondo/$animacion/$tono'),
+            fondo: fondo,
+            animacion: animacion,
+            tono: tono),
+      ),
+      const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x00000000), Color(0xE6000000)],
+            stops: [0.45, 1],
+          ),
+        ),
+      ),
+      Positioned(
+        left: 18,
+        right: 18,
+        bottom: 14,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Avatar(
+                ruta: foto,
+                url: fotoGoogle,
+                color: color,
+                radio: 36,
+                marco: p['marco'] as String? ?? 'ninguno'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Avatar(
-                      ruta: foto,
-                      url: fotoGoogle,
-                      color: color,
-                      radio: 36,
-                      marco: p['marco'] as String? ?? 'ninguno'),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(nombre,
-                            style: titulo(26).copyWith(color: Colors.white)),
-                        Text(
-                            [
-                              if (edad != null) '$edad años',
-                              if (genero != 'Prefiero no decir') genero,
-                            ].join(' · '),
-                            style: const TextStyle(color: Colors.white70)),
-                      ],
-                    ),
-                  ),
-                  Estrella(
-                    cuantas: (p['estrellas'] as num).toInt(),
-                    encendida: mio || sigo,
-                    alTocar:
-                        mio || ocupado ? null : () => estrella(sigo),
-                  ),
+                  Text(nombre,
+                      style: titulo(26).copyWith(color: Colors.white)),
+                  Text(
+                      [
+                        if (edad != null) '$edad años',
+                        if (genero != 'Prefiero no decir') genero,
+                      ].join(' · '),
+                      style: const TextStyle(color: Colors.white70)),
                 ],
               ),
             ),
-          ]),
+            Estrella(
+              cuantas: (p['estrellas'] as num).toInt(),
+              encendida: mio || sigo,
+              alTocar: mio || ocupado ? null : () => estrella(sigo),
+            ),
+          ],
         ),
       ),
-      Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(children: [
-          if (descripcion.isNotEmpty) ...[
-            Text(descripcion,
-                textAlign: TextAlign.center, style: TextStyle(color: plata)),
-            const SizedBox(height: 20),
-          ],
-          const Separador(),
-          const SizedBox(height: 20),
-          if (mio) ...[
-            Boton('Mi diario', () => abrir<void>(context, Diario(miId: widget.id)),
-                icono: Icons.lock),
-            const SizedBox(height: 12),
-            Boton('Editar perfil', editar, icono: Icons.edit),
-            const SizedBox(height: 12),
-            Boton('Elegir estilo',
-                () => abrir<void>(context, const ElegirEstilo()),
-                icono: Icons.palette),
-          ] else ...[
-            Boton(
-                'Mensaje privado',
-                () => abrir<void>(
-                    context,
-                    ChatPrivado(
-                        usuario: widget.usuario,
-                        otro: widget.id,
-                        nombre: nombre,
-                        foto: foto)),
-                icono: Icons.mail),
-            if (comparte) ...[
-              const SizedBox(height: 12),
-              Boton(
-                  'Ver su diario',
-                  () => abrir<void>(
-                      context, DiarioAjeno(dueno: widget.id, nombre: nombre)),
-                  icono: Icons.menu_book),
-            ],
-            const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: reportar,
-              icon: const Icon(Icons.flag),
-              label: const Text('Reportar perfil'),
-            ),
-            TextButton.icon(
-              onPressed: () => bloquear(nombre),
-              icon: const Icon(Icons.block),
-              label: const Text('Bloquear'),
-            ),
-          ],
-        ]),
-      ),
     ]);
+    return RefreshIndicator(
+      onRefresh: cargar,
+      child: ListView(physics: const AlwaysScrollableScrollPhysics(), children: [
+        SizedBox(
+          height: 320,
+          // Con animación se quitan las esquinas para que no se encimen
+          child: animacion == 'ninguna'
+              ? Esquinas(child: portadaPerfil)
+              : portadaPerfil,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Column(children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: mio
+                  ? [
+                      Sello(Icons.auto_stories, 'Diario',
+                          () => abrir<void>(context, Diario(miId: widget.id))),
+                      Sello(Icons.draw, 'Editar', editar),
+                      Sello(
+                          Icons.palette,
+                          'Estilo',
+                          () => abrir<void>(context, const ElegirEstilo())),
+                    ]
+                  : [
+                      Sello(
+                          Icons.mail,
+                          'Mensaje',
+                          () => abrir<void>(
+                              context,
+                              ChatPrivado(
+                                  usuario: widget.usuario,
+                                  otro: widget.id,
+                                  nombre: nombre,
+                                  foto: foto))),
+                      if (comparte)
+                        Sello(
+                            Icons.auto_stories,
+                            'Su diario',
+                            () => abrir<void>(
+                                context,
+                                DiarioAjeno(
+                                    dueno: widget.id, nombre: nombre))),
+                      Sello(Icons.flag, 'Reportar', reportar),
+                      Sello(Icons.block, 'Bloquear', () => bloquear(nombre)),
+                    ],
+            ),
+            if (descripcion.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(descripcion,
+                  textAlign: TextAlign.center,
+                  style: titulo(16).copyWith(color: plata)),
+            ],
+            const SizedBox(height: 18),
+            Galeria(dueno: widget.id, mio: mio, vez: vez),
+            const SizedBox(height: 18),
+            Comentarios(
+                vez: vez,
+                perfil: widget.id,
+                usuario: widget.usuario,
+                permitidos: p['comentarios'] as bool? ?? true),
+          ]),
+        ),
+      ]),
+    );
   }
 
   @override
@@ -294,11 +326,71 @@ class _VerPerfilState extends State<VerPerfil> {
   }
 }
 
+/// Botón redondo con anillo de espinas
+class Sello extends StatelessWidget {
+  const Sello(this.icono, this.nombre, this.alTocar, {super.key});
+  final IconData icono;
+  final String nombre;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkResponse(
+      onTap: alTocar,
+      radius: 46,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        CustomPaint(
+          painter: _PintorSello(tema.brillo, tema.acento),
+          child: SizedBox(
+              width: 70,
+              height: 70,
+              child: Icon(icono, color: plata, size: 25)),
+        ),
+        Text(nombre, style: titulo(14)),
+      ]),
+    );
+  }
+}
+
+class _PintorSello extends CustomPainter {
+  _PintorSello(this.claro, this.fuerte);
+  final Color claro;
+  final Color fuerte;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    canvas.drawCircle(
+        c,
+        23,
+        Paint()
+          ..color = fuerte.withAlpha(90)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+    canvas.translate(c.dx, c.dy);
+    final pintura = Paint()..color = claro;
+    for (var i = 0; i < 4; i++) {
+      canvas.drawPath(hoja([-3, -34, 24, -30, 34, -10, 25, 14], 5), pintura);
+      canvas.drawPath(hoja([12, -25, 20, -30, 26, -30, 30, -32], 3, 0.3),
+          pintura);
+      canvas.rotate(1.5707963);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorSello old) =>
+      old.claro != claro || old.fuerte != fuerte;
+}
+
 /// Fondo del perfil: imagen propia (o el logo) y su animación
 class PortadaPerfil extends StatelessWidget {
-  const PortadaPerfil({super.key, this.fondo, required this.animacion});
+  const PortadaPerfil(
+      {super.key,
+      this.fondo,
+      required this.animacion,
+      this.tono = colorAuto});
   final String? fondo;
   final String animacion;
+  final int tono;
 
   @override
   Widget build(BuildContext context) {
@@ -306,7 +398,9 @@ class PortadaPerfil extends StatelessWidget {
     return Stack(fit: StackFit.expand, children: [
       if (ruta != null)
         Image.network(db.storage.from('fotos').getPublicUrl(ruta),
-            fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox())
+            fit: BoxFit.cover,
+            frameBuilder: suave,
+            errorBuilder: (_, __, ___) => const SizedBox())
       else
         DecoratedBox(
           decoration: BoxDecoration(
@@ -323,7 +417,7 @@ class PortadaPerfil extends StatelessWidget {
               ? const Center(child: LogoTribal(lado: 150))
               : null,
         ),
-      if (animacion != 'ninguna') FondoAnimado(animacion),
+      if (animacion != 'ninguna') FondoAnimado(animacion, color: tono),
     ]);
   }
 }
@@ -388,6 +482,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String marco = 'ninguno';
   String? fondo;
   String animacion = 'ninguna';
+  int tono = colorAuto;
+  bool comentarios = true;
   bool nuevo = true;
   bool privados = true;
   bool cargando = true;
@@ -431,6 +527,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         privados = fila['privados'] as bool? ?? true;
         fondo = fila['fondo'] as String?;
         animacion = fila['animacion'] as String? ?? 'ninguna';
+        tono = (fila['color_animacion'] as num?)?.toInt() ?? colorAuto;
+        comentarios = fila['comentarios'] as bool? ?? true;
       }
     } catch (e) {
       fallo = true;
@@ -463,6 +561,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'marco': marco,
         'privados': privados,
         'animacion': animacion,
+        'color_animacion': tono,
+        'comentarios': comentarios,
       };
       if (nuevo) {
         await db.from('perfiles').insert({
@@ -481,31 +581,44 @@ class _EditarPerfilState extends State<EditarPerfil> {
     if (mounted) setState(() => guardando = false);
   }
 
+  /// Elige una imagen, deja recortarla y la sube. Devuelve su ruta
+  Future<String?> subirRecortada(String columna, double proporcion,
+      {bool redondo = false, double ancho = 720}) async {
+    final imagen = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90);
+    if (imagen == null || !mounted) return null;
+    final original = await imagen.readAsBytes();
+    if (!mounted) return null;
+    final recorte = await abrir<Uint8List>(
+        context,
+        Recortar(
+            bytes: original,
+            proporcion: proporcion,
+            redondo: redondo,
+            anchoFinal: ancho));
+    if (recorte == null || !mounted) return null;
+    setState(() => subiendo = true);
+    final ruta = '${widget.usuario.id}/'
+        '$columna${DateTime.now().millisecondsSinceEpoch}.png';
+    await db.storage.from('fotos').uploadBinary(ruta, recorte,
+        fileOptions: const FileOptions(contentType: 'image/png'));
+    await db
+        .from('perfiles')
+        .update({columna: ruta}).eq('id', widget.usuario.id);
+    return ruta;
+  }
+
   Future<void> cambiarFoto() async {
     if (nuevo) {
       avisar(context, 'Primero guarda tu perfil y después pon tu foto');
       return;
     }
-    setState(() => subiendo = true);
     try {
-      final imagen = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 512,
-          maxHeight: 512,
-          imageQuality: 80);
-      if (imagen != null) {
-        final png = imagen.path.toLowerCase().endsWith('.png');
-        final ruta = '${widget.usuario.id}/'
-            '${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
-        final fotos = db.storage.from('fotos');
-        await fotos.uploadBinary(ruta, await imagen.readAsBytes(),
-            fileOptions:
-                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
-        await db
-            .from('perfiles')
-            .update({'foto': ruta}).eq('id', widget.usuario.id);
-        if (mounted) setState(() => rutaFoto = ruta);
-      }
+      final ruta = await subirRecortada('foto', 1, redondo: true, ancho: 512);
+      if (ruta != null && mounted) setState(() => rutaFoto = ruta);
     } catch (e) {
       if (mounted) avisar(context, 'No se pudo cambiar la foto: $e');
     }
@@ -517,27 +630,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
       avisar(context, 'Primero guarda tu perfil y después pon tu fondo');
       return;
     }
-    setState(() => subiendo = true);
     try {
-      final imagen = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1080,
-          maxHeight: 1080,
-          imageQuality: 75);
-      if (imagen != null) {
-        final png = imagen.path.toLowerCase().endsWith('.png');
-        final ruta = '${widget.usuario.id}/'
-            'fondo${DateTime.now().millisecondsSinceEpoch}.'
-            '${png ? 'png' : 'jpg'}';
-        await db.storage.from('fotos').uploadBinary(
-            ruta, await imagen.readAsBytes(),
-            fileOptions:
-                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
-        await db
-            .from('perfiles')
-            .update({'fondo': ruta}).eq('id', widget.usuario.id);
-        if (mounted) setState(() => fondo = ruta);
-      }
+      // La misma forma que se ve en el perfil
+      final proporcion = MediaQuery.of(context).size.width / 320;
+      final ruta = await subirRecortada('fondo', proporcion);
+      if (ruta != null && mounted) setState(() => fondo = ruta);
     } catch (e) {
       if (mounted) avisar(context, 'No se pudo cambiar el fondo: $e');
     }
@@ -597,6 +694,12 @@ class _EditarPerfilState extends State<EditarPerfil> {
         value: privados,
         onChanged: (v) => setState(() => privados = v),
       ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Permitir comentarios'),
+        value: comentarios,
+        onChanged: (v) => setState(() => comentarios = v),
+      ),
       const SizedBox(height: 16),
       if (nuevo) ...[
         OutlinedButton(
@@ -615,7 +718,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
         borderRadius: BorderRadius.circular(14),
         child: SizedBox(
             height: 200,
-            child: PortadaPerfil(fondo: fondo, animacion: animacion)),
+            child: PortadaPerfil(
+                key: ValueKey('$fondo/$animacion/$tono'),
+                fondo: fondo,
+                animacion: animacion,
+                tono: tono)),
       ),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         TextButton.icon(
@@ -632,6 +739,32 @@ class _EditarPerfilState extends State<EditarPerfil> {
             label: Text(a.value),
             selected: animacion == a.key,
             onSelected: (_) => setState(() => animacion = a.key),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      Text('Color de la animación (el primero sigue tu estilo)',
+          style: TextStyle(color: gris)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final c in coloresAnimacion)
+          GestureDetector(
+            onTap: () => setState(() => tono = c),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colorDe(c),
+                border: Border.all(
+                    width: 3,
+                    color: tono == c ? Colors.white : Colors.transparent),
+              ),
+              child: c == colorAuto
+                  ? const Icon(Icons.auto_awesome,
+                      size: 16, color: Colors.black)
+                  : null,
+            ),
           ),
       ]),
       const SizedBox(height: 16),

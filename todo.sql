@@ -1223,3 +1223,274 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.perfil_publico(uuid) from public;
 grant execute on function public.perfil_publico(uuid) to authenticated;
+
+-- ===== version 4: muro del perfil (fotos, videos, me gusta y comentarios) =====
+alter table public.perfiles
+  add column if not exists color_animacion bigint not null default 4293455093,
+  add column if not exists comentarios boolean not null default true;
+grant insert (color_animacion, comentarios), update (color_animacion, comentarios) on public.perfiles to authenticated;
+alter table public.perfiles drop constraint if exists perfiles_animacion_check;
+alter table public.perfiles add constraint perfiles_animacion_check
+  check (animacion in ('ninguna', 'espinas', 'alas', 'telarana', 'lluvia', 'sigilo', 'corazones', 'cruces', 'llamas', 'rayos', 'murcielagos', 'cadenas', 'petalos'));
+update storage.buckets set file_size_limit = 4194304 where id = 'fotos';
+
+-- FOTOS Y VIDEOS DEL PERFIL: nadie más los ve hasta que los apruebes
+-- (Table Editor > medios > pon "aprobado" en TRUE)
+create table if not exists public.medios (
+  id bigint generated always as identity primary key,
+  dueno uuid not null default auth.uid() references auth.users on delete cascade,
+  tipo text not null check (tipo in ('foto', 'video')),
+  ruta text not null unique check (starts_with(ruta, dueno::text || '/')),
+  aprobado boolean not null default false,
+  creado timestamptz not null default now()
+);
+create table if not exists public.me_gusta (
+  medio bigint not null references public.medios on delete cascade,
+  quien uuid not null default auth.uid() references auth.users on delete cascade,
+  primary key (medio, quien)
+);
+create table if not exists public.reportes_medio (
+  id bigint generated always as identity primary key,
+  medio bigint references public.medios on delete set null,
+  quien uuid not null default auth.uid() references auth.users on delete cascade,
+  reportado uuid,
+  ruta text,
+  motivo text not null check (motivo in ('Contenido sexual o porno', 'Abuso infantil o zoofilia', 'Acoso', 'Spam')),
+  creado timestamptz not null default now(),
+  unique (medio, quien)
+);
+alter table public.medios enable row level security;
+alter table public.me_gusta enable row level security;
+alter table public.reportes_medio enable row level security;
+
+drop policy if exists "ver medios" on public.medios;
+create policy "ver medios" on public.medios for select to authenticated
+  using (dueno = (select auth.uid()) or (aprobado and not public.bloqueo_entre((select auth.uid()), dueno)));
+drop policy if exists "subir medio" on public.medios;
+create policy "subir medio" on public.medios for insert to authenticated
+  with check (dueno = (select auth.uid()));
+drop policy if exists "borrar medio" on public.medios;
+create policy "borrar medio" on public.medios for delete to authenticated
+  using (dueno = (select auth.uid()));
+grant select, delete on public.medios to authenticated;
+grant insert (tipo, ruta) on public.medios to authenticated;
+
+drop policy if exists "mis me gusta" on public.me_gusta;
+create policy "mis me gusta" on public.me_gusta for all to authenticated
+  using (quien = (select auth.uid()))
+  with check (quien = (select auth.uid()) and exists (select 1 from public.medios m where m.id = medio));
+grant select, delete on public.me_gusta to authenticated;
+grant insert (medio) on public.me_gusta to authenticated;
+
+create or replace function public.limite_medios() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.suspensiones s where s.usuario = new.dueno and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if (select count(*) from public.medios where dueno = new.dueno) >= 12 then
+    raise exception 'Máximo 12 fotos y videos en el perfil';
+  end if;
+  return new;
+end $$;
+create or replace trigger limite_medios before insert on public.medios
+  for each row execute function public.limite_medios();
+
+create or replace function public.procesar_reporte_medio() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare m public.medios;
+begin
+  select * into m from public.medios where id = new.medio;
+  if not found or m.dueno = auth.uid() then raise exception 'No se puede reportar'; end if;
+  new.quien := auth.uid();
+  new.reportado := m.dueno;
+  new.ruta := m.ruta;
+  new.creado := now();
+  if new.motivo in ('Contenido sexual o porno', 'Abuso infantil o zoofilia') then
+    update public.medios set aprobado = false where id = m.id;
+  end if;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (m.dueno, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  return new;
+end $$;
+create or replace trigger procesar_reporte_medio before insert on public.reportes_medio
+  for each row execute function public.procesar_reporte_medio();
+drop policy if exists "reportar medio" on public.reportes_medio;
+create policy "reportar medio" on public.reportes_medio for insert to authenticated
+  with check (quien = (select auth.uid()));
+grant insert (medio, motivo) on public.reportes_medio to authenticated;
+
+create or replace function public.medios_de(u uuid)
+returns table (id bigint, tipo text, ruta text, aprobado boolean, gustas integer, me_gusta boolean)
+language sql stable security definer set search_path = '' as $$
+  select m.id, m.tipo, m.ruta, m.aprobado,
+    (select count(*)::integer from public.me_gusta g where g.medio = m.id),
+    exists (select 1 from public.me_gusta g where g.medio = m.id and g.quien = auth.uid())
+  from public.medios m
+  where m.dueno = u and (u = auth.uid() or (m.aprobado and not public.bloqueo_entre(auth.uid(), u)))
+  order by m.id desc;
+$$;
+revoke execute on function public.medios_de(uuid) from public;
+grant execute on function public.medios_de(uuid) to authenticated;
+
+create or replace function public.archivo_reportado(r text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.reportes_medio where ruta = r);
+$$;
+revoke execute on function public.archivo_reportado(text) from public;
+grant execute on function public.archivo_reportado(text) to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('medios', 'medios', false, 20971520,
+  array['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm'])
+on conflict (id) do nothing;
+drop policy if exists "subir a mi muro" on storage.objects;
+create policy "subir a mi muro" on storage.objects for insert to authenticated
+  with check (bucket_id = 'medios' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "ver muro" on storage.objects;
+create policy "ver muro" on storage.objects for select to authenticated
+  using (bucket_id = 'medios' and ((storage.foldername(name))[1] = (select auth.uid())::text
+    or exists (select 1 from public.medios m where m.ruta = storage.objects.name)));
+-- No se puede borrar (ni cambiar) un archivo publicado o reportado
+drop policy if exists "borrar de mi muro" on storage.objects;
+create policy "borrar de mi muro" on storage.objects for delete to authenticated
+  using (bucket_id = 'medios' and (storage.foldername(name))[1] = (select auth.uid())::text
+    and not exists (select 1 from public.medios m where m.ruta = storage.objects.name)
+    and not public.archivo_reportado(storage.objects.name));
+
+-- COMENTARIOS PÚBLICOS
+create table if not exists public.comentarios_perfil (
+  id bigint generated always as identity primary key,
+  perfil uuid not null references auth.users on delete cascade,
+  autor uuid not null default auth.uid() references auth.users on delete cascade,
+  nombre text not null default '',
+  color bigint not null default 4293455093,
+  foto text,
+  texto text not null check (char_length(texto) between 1 and 200),
+  oculto boolean not null default false,
+  creado timestamptz not null default now()
+);
+create index if not exists comentarios_perfil_idx on public.comentarios_perfil (perfil, id);
+create table if not exists public.reportes_comentario (
+  id bigint generated always as identity primary key,
+  comentario bigint references public.comentarios_perfil on delete set null,
+  quien uuid not null default auth.uid() references auth.users on delete cascade,
+  reportado uuid,
+  texto text,
+  motivo text not null check (motivo in ('Insultos', 'Spam', 'Acoso', 'Contenido sexual', 'Abuso infantil o zoofilia')),
+  creado timestamptz not null default now(),
+  unique (comentario, quien)
+);
+alter table public.comentarios_perfil enable row level security;
+alter table public.reportes_comentario enable row level security;
+
+create or replace function public.preparar_comentario() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; dueno public.perfiles;
+begin
+  new.autor := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.texto := regexp_replace(trim(both E' \n\t\r' from coalesce(new.texto, '')), E'(\r?\n[ \t]*)+', ' ', 'g');
+  if new.texto = '' then raise exception 'Escribe algo'; end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = new.autor and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  select * into p from public.perfiles where id = new.autor;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  select * into dueno from public.perfiles where id = new.perfil;
+  if not found or public.bloqueo_entre(new.autor, new.perfil) then
+    raise exception 'No puedes comentar aquí';
+  end if;
+  if not dueno.comentarios and new.autor <> new.perfil then
+    raise exception 'Esta persona no recibe comentarios';
+  end if;
+  if exists (select 1 from public.comentarios_perfil c where c.autor = new.autor and c.creado > now() - interval '3 seconds') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  return new;
+end $$;
+create or replace trigger preparar_comentario before insert on public.comentarios_perfil
+  for each row execute function public.preparar_comentario();
+
+drop policy if exists "leer comentarios" on public.comentarios_perfil;
+create policy "leer comentarios" on public.comentarios_perfil for select to authenticated using (
+  not public.bloqueo_entre((select auth.uid()), autor) and not public.bloqueo_entre((select auth.uid()), perfil));
+drop policy if exists "comentar" on public.comentarios_perfil;
+create policy "comentar" on public.comentarios_perfil for insert to authenticated
+  with check (autor = (select auth.uid()));
+drop policy if exists "borrar comentario" on public.comentarios_perfil;
+create policy "borrar comentario" on public.comentarios_perfil for delete to authenticated
+  using (autor = (select auth.uid()) or perfil = (select auth.uid()));
+grant select, delete on public.comentarios_perfil to authenticated;
+grant insert (perfil, texto) on public.comentarios_perfil to authenticated;
+
+create or replace function public.procesar_reporte_comentario() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare c public.comentarios_perfil;
+begin
+  select * into c from public.comentarios_perfil where id = new.comentario;
+  if not found or c.autor = auth.uid() then raise exception 'No se puede reportar'; end if;
+  new.quien := auth.uid();
+  new.reportado := c.autor;
+  new.texto := c.texto;
+  new.creado := now();
+  if new.motivo in ('Contenido sexual', 'Abuso infantil o zoofilia') then
+    update public.comentarios_perfil set oculto = true, texto = 'Comentario oculto' where id = c.id;
+  end if;
+  if new.motivo = 'Abuso infantil o zoofilia' then
+    insert into public.suspensiones (usuario, motivo) values (c.autor, 'En revisión')
+    on conflict (usuario) do update set hasta = 'infinity', motivo = 'En revisión';
+  end if;
+  return new;
+end $$;
+create or replace trigger procesar_reporte_comentario before insert on public.reportes_comentario
+  for each row execute function public.procesar_reporte_comentario();
+drop policy if exists "reportar comentario" on public.reportes_comentario;
+create policy "reportar comentario" on public.reportes_comentario for insert to authenticated
+  with check (quien = (select auth.uid()));
+grant insert (comentario, motivo) on public.reportes_comentario to authenticated;
+
+alter table public.avisos drop constraint if exists avisos_tipo_check;
+alter table public.avisos add constraint avisos_tipo_check
+  check (tipo in ('estrella', 'nombre', 'foto', 'descripcion', 'privado', 'diario', 'comentario'));
+alter table public.ajustes_avisos add column if not exists comentario boolean not null default true;
+create or replace function public.quiere_aviso(u uuid, t text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select case t when 'estrella' then estrella when 'nombre' then nombre
+    when 'foto' then foto when 'privado' then privado when 'comentario' then comentario else descripcion end
+    from public.ajustes_avisos where usuario = u), true);
+$$;
+create or replace function public.al_comentar() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.autor <> new.perfil and public.quiere_aviso(new.perfil, 'comentario') then
+    delete from public.avisos where para = new.perfil and de = new.autor and tipo = 'comentario';
+    insert into public.avisos (para, de, tipo, nombre) values (new.perfil, new.autor, 'comentario', new.nombre);
+  end if;
+  return new;
+end $$;
+create or replace trigger al_comentar after insert on public.comentarios_perfil
+  for each row execute function public.al_comentar();
+
+drop function if exists public.perfil_publico(uuid);
+create or replace function public.perfil_publico(u uuid)
+returns table (nombre text, color bigint, foto text, descripcion text, genero text, estrellas integer, marco text, la_sigo boolean, edad integer, fondo text, animacion text, comparte_diario boolean, color_animacion bigint, comentarios boolean)
+language sql stable security definer set search_path = '' as $$
+  select p.nombre, p.color, p.foto, p.descripcion, p.genero, p.estrellas, p.marco,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = u),
+    case when p.nacimiento <= current_date - interval '18 years'
+      then extract(year from age(p.nacimiento))::integer end,
+    p.fondo, p.animacion,
+    coalesce((select compartir from public.diario_claves where usuario = u), false),
+    p.color_animacion, p.comentarios
+  from public.perfiles p
+  where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+revoke execute on function public.perfil_publico(uuid) from public;
+grant execute on function public.perfil_publico(uuid) to authenticated;

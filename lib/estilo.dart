@@ -361,7 +361,8 @@ class Fondo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 450),
       decoration: BoxDecoration(
         gradient: RadialGradient(
           center: const Alignment(0, -0.6),

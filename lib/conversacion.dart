@@ -11,6 +11,7 @@ import 'package:record/record.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
+import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
@@ -49,6 +50,7 @@ class _ConversacionState extends State<Conversacion>
   Timer? limite;
   bool grabando = false;
   bool subiendo = false;
+  Uint8List? vistaPrevia;
 
   bool get privado => widget.otro != null;
   String get tabla => privado ? 'privados' : 'mensajes';
@@ -174,13 +176,22 @@ class _ConversacionState extends State<Conversacion>
     try {
       final ruta = '${widget.usuario.id}/${widget.otro}/'
           '${DateTime.now().millisecondsSinceEpoch}.$extension';
+      if (tipo == 'foto') {
+        recientes[ruta] = bytes;
+        setState(() => vistaPrevia = bytes);
+      }
       await db.storage.from('privados').uploadBinary(ruta, bytes,
           fileOptions: FileOptions(contentType: clase));
       await insertar({'tipo': tipo, 'archivo': ruta});
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
-    if (mounted) setState(() => subiendo = false);
+    if (mounted) {
+      setState(() {
+        subiendo = false;
+        vistaPrevia = null;
+      });
+    }
   }
 
   Future<void> adjuntar() async {
@@ -401,7 +412,8 @@ class _ConversacionState extends State<Conversacion>
                         style: TextStyle(color: gris, fontSize: 12)),
                   ),
                 if (archivo != null && tipo != null)
-                  ArchivoPrivado(tipo: tipo, ruta: archivo)
+                  ArchivoPrivado(
+                      key: ValueKey(archivo), tipo: tipo, ruta: archivo)
                 else if (sticker != null)
                   StickerImagen(sticker, lado: 120)
                 else
@@ -525,6 +537,17 @@ class _ConversacionState extends State<Conversacion>
           trailing: IconButton(
             onPressed: () => setState(() => respondiendo = null),
             icon: const Icon(Icons.close),
+          ),
+        ),
+      if (vistaPrevia != null)
+        Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Opacity(
+              opacity: 0.6,
+              child: Image.memory(vistaPrevia!, height: 90),
+            ),
           ),
         ),
       if (subiendo) const LinearProgressIndicator(),
@@ -735,8 +758,7 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
     }
     setState(() => cargando = true);
     try {
-      final direccion =
-          await db.storage.from('privados').createSignedUrl(widget.ruta, 600);
+      final direccion = await urlFirmada('privados', widget.ruta);
       if (!mounted) return;
       if (widget.tipo == 'audio') {
         final nuevo = VideoPlayerController.networkUrl(Uri.parse(direccion));
@@ -758,19 +780,32 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.tipo != 'audio') {
+      return GestureDetector(
+        onTap: tocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 210,
+              height: 240,
+              child: Miniatura(
+                  key: ValueKey(widget.ruta),
+                  bucket: 'privados',
+                  ruta: widget.ruta,
+                  video: widget.tipo == 'video'),
+            ),
+          ),
+        ),
+      );
+    }
     final a = audio;
     final sonando = a != null && a.value.isPlaying;
-    var nombre = 'Toca para ver la foto';
-    var icono = Icons.image_outlined;
-    if (widget.tipo == 'video') {
-      nombre = 'Toca para ver el video';
-      icono = Icons.play_circle_outline;
-    } else if (widget.tipo == 'audio') {
-      nombre = a != null && a.value.isInitialized
-          ? '${a.value.position.inSeconds} / ${a.value.duration.inSeconds} s'
-          : 'Audio';
-      icono = sonando ? Icons.pause_circle : Icons.play_circle;
-    }
+    final nombre = a != null && a.value.isInitialized
+        ? '${a.value.position.inSeconds} / ${a.value.duration.inSeconds} s'
+        : 'Audio';
+    final icono = sonando ? Icons.pause_circle : Icons.play_circle;
     return InkWell(
       onTap: tocar,
       child: Padding(
