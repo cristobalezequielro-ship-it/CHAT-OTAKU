@@ -47,6 +47,9 @@ jobs:
           CLAVE_ALIAS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$LLAVE" ]; then
+            export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
+            export CLAVE_ALIAS=$(printf %s "$CLAVE_ALIAS" | tr -d ' \r\n\t')
+            export ALIAS=$(printf %s "$ALIAS" | tr -d ' \r\n\t')
             echo "$LLAVE" | base64 -d > "$RUNNER_TEMP/llave.jks"
             AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
             "$AS" sign --ks "$RUNNER_TEMP/llave.jks" --ks-pass env:CLAVE_ALMACEN --ks-key-alias "$ALIAS" --key-pass env:CLAVE_ALIAS build/app/outputs/flutter-apk/app-release.apk
