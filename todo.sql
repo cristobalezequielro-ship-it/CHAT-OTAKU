@@ -862,7 +862,8 @@ alter table public.perfiles
 grant insert (fondo, animacion), update (fondo, animacion) on public.perfiles to authenticated;
 alter table public.perfiles drop constraint if exists perfiles_marco_check;
 alter table public.perfiles add constraint perfiles_marco_check
-  check (marco in ('ninguno', 'cromo', 'rgb', 'sangre', 'flamas', 'espinas', 'tribal', 'alas', 'cuernos'));
+  check (marco in ('ninguno', 'cromo', 'rgb', 'sangre', 'flamas', 'espinas', 'tribal', 'alas', 'cuernos',
+    'neon', 'hielo', 'sakura', 'orbitas', 'corona', 'halo', 'glitch'));
 create or replace function public.revisar_perfil() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -1231,7 +1232,8 @@ alter table public.perfiles
 grant insert (color_animacion, comentarios), update (color_animacion, comentarios) on public.perfiles to authenticated;
 alter table public.perfiles drop constraint if exists perfiles_animacion_check;
 alter table public.perfiles add constraint perfiles_animacion_check
-  check (animacion in ('ninguna', 'espinas', 'alas', 'telarana', 'lluvia', 'sigilo', 'corazones', 'cruces', 'llamas', 'rayos', 'murcielagos', 'cadenas', 'petalos'));
+  check (animacion in ('ninguna', 'espinas', 'alas', 'telarana', 'lluvia', 'sigilo', 'corazones', 'cruces', 'llamas', 'rayos', 'murcielagos', 'cadenas', 'petalos',
+    'estrellas', 'nieve', 'matriz', 'ecualizador', 'notas', 'burbujas', 'aurora'));
 update storage.buckets set file_size_limit = 4194304 where id = 'fotos';
 
 -- FOTOS Y VIDEOS DEL PERFIL: nadie más los ve hasta que los apruebes
