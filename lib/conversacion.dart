@@ -403,7 +403,8 @@ class _ConversacionState extends State<Conversacion>
     final tapado = oculto(m);
     final creado = DateTime.parse(m['creado'] as String).toLocal();
     final hora = TimeOfDay.fromDateTime(creado).format(context);
-    final reciente = DateTime.now().difference(creado).inSeconds.abs() < 6;
+    final reciente = DateTime.now().difference(creado).inSeconds.abs() < 6 &&
+        _yaAnimados.add(m['id']);
     final cita = m['respuesta_texto'] as String?;
     final sticker = tapado ? null : m['sticker'] as String?;
     final ancho = min(MediaQuery.of(context).size.width * 0.64, 340.0);
@@ -481,8 +482,8 @@ class _ConversacionState extends State<Conversacion>
       alDeslizar: () => responder(m),
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: reciente ? 0.0 : 1.0, end: 1.0),
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutBack,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
         builder: (_, avance, hijo) => Opacity(
           opacity: avance.clamp(0.0, 1.0),
           child: Transform.translate(
@@ -739,6 +740,9 @@ class LimiteRenglones extends TextInputFormatter {
           TextEditingValue oldValue, TextEditingValue newValue) =>
       '\n'.allMatches(newValue.text).length > 5 ? oldValue : newValue;
 }
+
+/// Mensajes que ya hicieron su animación de entrada (para que no se repita)
+final _yaAnimados = <Object?>{};
 
 /// Decorado de cada mensaje según el estilo de burbuja elegido
 class _PintorMensaje extends CustomPainter {

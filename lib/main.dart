@@ -64,7 +64,20 @@ void avisar(BuildContext context, String texto) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(texto)));
 }
 
-String textoError(Object e) => e is PostgrestException ? e.message : '$e';
+String textoError(Object e) {
+  if (e is PostgrestException) return e.message;
+  final t = '$e';
+  if (t.contains('connection abort') ||
+      t.contains('SocketException') ||
+      t.contains('ClientException') ||
+      t.contains('Failed host lookup') ||
+      t.contains('TimeoutException') ||
+      t.contains('Connection closed') ||
+      t.contains('Connection reset')) {
+    return 'Sin conexión. Revisa tu internet e inténtalo de nuevo';
+  }
+  return t;
+}
 
 class App extends StatelessWidget {
   const App({super.key});

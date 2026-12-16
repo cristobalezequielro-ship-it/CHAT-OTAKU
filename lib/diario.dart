@@ -79,6 +79,7 @@ class _DiarioState extends State<Diario> {
         if (respuesta == 'ok') {
           clave.clear();
           abierto = true;
+          db.rpc('cancelar_reinicio_diario').then((_) {}, onError: (_) {});
           compartido = await db.rpc('diario_compartido') == true;
           await cargar();
         } else if (mounted) {
@@ -89,6 +90,87 @@ class _DiarioState extends State<Diario> {
                   : 'Contraseña incorrecta');
         }
       });
+
+  String _fecha(DateTime f) {
+    final l = f.toLocal();
+    String d(int n) => n.toString().padLeft(2, '0');
+    return '${d(l.day)}/${d(l.month)} a las ${d(l.hour)}:${d(l.minute)}';
+  }
+
+  /// La contraseña está cifrada y no se puede ver: se pide un reinicio de 24 h
+  Future<void> olvide() async {
+    DateTime? cuando;
+    try {
+      final r = await db.rpc('diario_reinicio');
+      cuando = r == null ? null : DateTime.parse('$r');
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+      return;
+    }
+    if (!mounted) return;
+    Future<void> aviso(String titulo, String texto,
+        {String si = 'Aceptar', Future<void> Function()? alSi}) async {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialogo) => AlertDialog(
+          title: Text(titulo),
+          content: Text(texto),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogo, false),
+                child: const Text('Cerrar')),
+            if (alSi != null)
+              TextButton(
+                  onPressed: () => Navigator.pop(dialogo, true),
+                  child: Text(si)),
+          ],
+        ),
+      );
+      if (ok == true && alSi != null) await alSi();
+    }
+
+    if (cuando == null) {
+      await aviso('¿Olvidaste tu contraseña?',
+          'Tu contraseña está cifrada y nadie puede verla, ni yo. Puedes pedir reiniciarla: tendrás que esperar 24 horas y luego crear una nueva. Tus notas NO se borran.',
+          si: 'Pedir reinicio', alSi: () => hacer(() async {
+        final r = await db.rpc('pedir_reinicio_diario');
+        if (mounted && r != null) {
+          avisar(context,
+              'Listo. Podrás crear otra el ${_fecha(DateTime.parse('$r'))}');
+        }
+      }));
+    } else if (cuando.isAfter(DateTime.now())) {
+      await aviso('Reinicio pedido',
+          'Podrás crear tu nueva contraseña el ${_fecha(cuando)}. Si te acuerdas antes, escríbela y se cancela solo, o cancélalo aquí.',
+          si: 'Cancelar reinicio', alSi: () => hacer(() async {
+        await db.rpc('cancelar_reinicio_diario');
+      }));
+    } else {
+      var valor = '';
+      final nueva = await showDialog<String>(
+        context: context,
+        builder: (dialogo) => AlertDialog(
+          title: const Text('Crea tu nueva contraseña'),
+          content: CampoPin(
+              alCambiar: (v) => valor = v,
+              alEnviar: () => Navigator.pop(dialogo, valor)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialogo),
+                child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(dialogo, valor),
+                child: const Text('Guardar')),
+          ],
+        ),
+      );
+      if (nueva == null) return;
+      await hacer(() async {
+        await db.rpc('reiniciar_clave_diario', params: {'c': nueva});
+        if (mounted) avisar(context, 'Listo, ya puedes abrir tu diario con la nueva');
+      });
+    }
+  }
 
   Future<void> cargar() async {
     final filas =
@@ -217,6 +299,10 @@ class _DiarioState extends State<Diario> {
           const SizedBox(height: 16),
           Boton(nueva ? 'Crear' : 'Abrir', ocupado ? null : entrar,
               icono: Icons.lock_open),
+          if (!nueva)
+            TextButton(
+                onPressed: ocupado ? null : olvide,
+                child: const Text('Olvidé mi contraseña')),
         ]),
       ),
     );

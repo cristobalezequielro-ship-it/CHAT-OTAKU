@@ -2492,3 +2492,45 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 9: olvidé mi contraseña del diario =====
+-- La contraseña está cifrada y no se puede ver. Si se te olvida, pides un
+-- reinicio, esperas 24 horas y creas otra. Tus notas NO se borran.
+alter table public.diario_claves add column if not exists reinicio timestamptz;
+create or replace function public.diario_reinicio() returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select reinicio from public.diario_claves where usuario = auth.uid();
+$$;
+create or replace function public.pedir_reinicio_diario() returns timestamptz
+language plpgsql security definer set search_path = '' as $$
+declare r timestamptz;
+begin
+  update public.diario_claves set reinicio = coalesce(reinicio, now() + interval '24 hours')
+  where usuario = auth.uid() returning reinicio into r;
+  return r;
+end $$;
+create or replace function public.cancelar_reinicio_diario() returns void
+language sql security definer set search_path = '' as $$
+  update public.diario_claves set reinicio = null where usuario = auth.uid();
+$$;
+create or replace function public.reiniciar_clave_diario(c text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r timestamptz;
+begin
+  if c !~ '^[0-9]{4}$' then raise exception 'La contraseña son 4 números'; end if;
+  select reinicio into r from public.diario_claves where usuario = auth.uid();
+  if r is null or r > now() then raise exception 'Todavía no puedes reiniciarla'; end if;
+  update public.diario_claves set clave = extensions.crypt(c, extensions.gen_salt('bf')),
+    es_pin = true, fallos = 0, espera = null, fallos_ajenos = 0, espera_ajenos = null,
+    reinicio = null, abierto_hasta = null where usuario = auth.uid();
+  delete from public.diario_visitas where dueno = auth.uid();
+end $$;
+do $$
+declare f text;
+begin
+  foreach f in array array['diario_reinicio()', 'pedir_reinicio_diario()',
+      'cancelar_reinicio_diario()', 'reiniciar_clave_diario(text)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;
