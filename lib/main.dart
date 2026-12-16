@@ -99,7 +99,7 @@ class App extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: actual.acento,
           brightness: Brightness.dark,
-          surface: actual.carta,
+          surface: Color.alphaBlend(actual.carta, actual.fondo),
           primary: actual.brillo,
         ),
         scaffoldBackgroundColor: Colors.transparent,

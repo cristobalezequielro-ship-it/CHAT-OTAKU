@@ -22,6 +22,10 @@ const marcos = [
   'corona',
   'halo',
   'glitch',
+  'cromado',
+  'tornasol',
+  'cristal',
+  'aqua',
 ];
 
 class MarcoAnimado extends StatefulWidget {
@@ -134,6 +138,38 @@ class PintorMarco extends CustomPainter {
           Color(0xFFFFE680),
           Color(0xFFD99A00),
           Color(0xFFFFF4B0),
+        ];
+      case 'cromado':
+        return const [
+          Color(0xFFFFFFFF),
+          Color(0xFF6F7C8C),
+          Color(0xFFE8EEF5),
+          Color(0xFF2B323C),
+          Color(0xFFFFFFFF),
+        ];
+      case 'tornasol':
+        return const [
+          Color(0xFFFF6FD8),
+          Color(0xFF7F7BFF),
+          Color(0xFF3DDCF0),
+          Color(0xFF6BE35A),
+          Color(0xFFFF6FD8),
+        ];
+      case 'cristal':
+        return const [
+          Color(0xCCFFFFFF),
+          Color(0x55BFD8FF),
+          Color(0xEEFFFFFF),
+          Color(0x55E3C6FF),
+          Color(0xCCFFFFFF),
+        ];
+      case 'aqua':
+        return const [
+          Color(0xFFE8FFFF),
+          Color(0xFF3DDCF0),
+          Color(0xFF3DDC97),
+          Color(0xFF1B8FD6),
+          Color(0xFFE8FFFF),
         ];
       case 'glitch':
         return const [
@@ -355,6 +391,17 @@ class PintorMarco extends CustomPainter {
             ..strokeWidth = radio * 0.08
             ..color = colores[1].withAlpha((90 + 120 * latido).round())
             ..maskFilter = MaskFilter.blur(BlurStyle.normal, radio * 0.1));
+    } else if (tipo == 'cristal' || tipo == 'aqua') {
+      canvas.drawArc(
+          Rect.fromCircle(center: centro, radius: radio * 1.2),
+          pi * 1.1 + sin(giro) * 0.15,
+          pi * 0.45,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..strokeWidth = radio * 0.07
+            ..color = Colors.white.withAlpha(210));
     }
     pintura
       ..style = PaintingStyle.stroke

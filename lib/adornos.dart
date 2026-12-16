@@ -26,6 +26,10 @@ const animaciones = {
   'notas': 'Notas',
   'burbujas': 'Burbujas',
   'aurora': 'Aurora',
+  'cromo': 'Reflejos cromo',
+  'tornasol': 'Tornasol',
+  'vidrio': 'Esferas de cristal',
+  'aero': 'Aero (rayos y burbujas)',
 };
 
 /// Colores para las animaciones; el primero sigue tu estilo
@@ -39,6 +43,20 @@ const coloresAnimacion = [
   0xFF6BE35A,
   0xFFFFC53D,
   0xFFF4F4F4,
+  0xFFC9D3DE,
+  0xFF3DDCF0,
+  colorTornasol,
+];
+
+/// Color especial que va cambiando como un tornasol
+const colorTornasol = 1;
+const gradienteTornasol = [
+  Color(0xFFFF6FD8),
+  Color(0xFF7F7BFF),
+  Color(0xFF3DDCF0),
+  Color(0xFF6BE35A),
+  Color(0xFFFFC53D),
+  Color(0xFFFF6FD8),
 ];
 
 class FondoAnimado extends StatefulWidget {
@@ -92,9 +110,14 @@ class _PintorFondo extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final onda = sin(t * 2 * pi);
-    final propio = color == colorAuto ? null : Color(color);
-    final claro = propio ?? tema.brillo;
-    final fuerte = propio ?? tema.acento;
+    final tornasol = color == colorTornasol;
+    final propio = color == colorAuto || tornasol ? null : Color(color);
+    final claro = tornasol
+        ? HSVColor.fromAHSV(1, (t * 360) % 360, 0.55, 1).toColor()
+        : propio ?? tema.brillo;
+    final fuerte = tornasol
+        ? HSVColor.fromAHSV(1, (t * 360 + 80) % 360, 0.7, 1).toColor()
+        : propio ?? tema.acento;
     final metal = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
@@ -427,6 +450,106 @@ class _PintorFondo extends CustomPainter {
               ..strokeCap = StrokeCap.round
               ..color = (k.isEven ? claro : fuerte).withAlpha(75)
               ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22));
+      }
+    } else if (tipo == 'cromo') {
+      for (var k = 0; k < 4; k++) {
+        final x = ((k / 4 + t) % 1.0) * (w + h * 0.6 + 140) - 70;
+        final banda = Path()
+          ..moveTo(x, 0)
+          ..lineTo(x + 70, 0)
+          ..lineTo(x + 70 - h * 0.6, h)
+          ..lineTo(x - h * 0.6, h)
+          ..close();
+        canvas.drawPath(
+            banda,
+            Paint()
+              ..shader = LinearGradient(colors: [
+                Colors.white.withAlpha(0),
+                Colors.white.withAlpha(120),
+                claro.withAlpha(90),
+                Colors.white.withAlpha(0),
+              ]).createShader(Rect.fromLTWH(x - h * 0.3, 0, 70, h)));
+      }
+    } else if (tipo == 'tornasol') {
+      for (var k = 0; k < 4; k++) {
+        final a = t * 2 * pi + k * 1.7;
+        final centro = Offset(w * (0.5 + 0.38 * sin(a + k)),
+            h * (0.5 + 0.38 * cos(a * 0.8 + k * 2)));
+        final tono = HSVColor.fromAHSV(
+                1, (t * 360 + k * 85) % 360, tornasol ? 0.5 : 0.6, 1)
+            .toColor();
+        canvas.drawCircle(
+            centro,
+            min(w, h) * 0.28,
+            Paint()
+              ..color = (propio != null && !tornasol ? propio : tono)
+                  .withAlpha(80)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 46));
+      }
+    } else if (tipo == 'vidrio') {
+      final azar = Random(23);
+      for (var i = 0; i < 8; i++) {
+        final r = 22 + azar.nextDouble() * 40;
+        final x = azar.nextDouble() * w +
+            24 * sin(t * 2 * pi + i * 1.3);
+        final y = azar.nextDouble() * h +
+            30 * cos(t * 2 * pi * (1 + i % 2) + i);
+        final c = Offset(x, y);
+        canvas.drawCircle(c, r, Paint()..color = Colors.white.withAlpha(22));
+        canvas.drawCircle(
+            c,
+            r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.5
+              ..shader = LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Colors.white.withAlpha(190), claro.withAlpha(20)],
+              ).createShader(Rect.fromCircle(center: c, radius: r)));
+        canvas.drawArc(Rect.fromCircle(center: c, radius: r * 0.72), pi * 1.05,
+            pi * 0.35, false,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4
+              ..strokeCap = StrokeCap.round
+              ..color = Colors.white.withAlpha(170));
+      }
+    } else if (tipo == 'aero') {
+      for (var k = 0; k < 4; k++) {
+        final x0 = w * (0.12 + 0.27 * k) + 28 * sin(t * 2 * pi + k * 1.4);
+        final rayo = Path()
+          ..moveTo(x0 - 12, 0)
+          ..lineTo(x0 + 12, 0)
+          ..lineTo(x0 + 110, h * 0.85)
+          ..lineTo(x0 - 110, h * 0.85)
+          ..close();
+        canvas.drawPath(
+            rayo,
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [claro.withAlpha(70), claro.withAlpha(0)],
+              ).createShader(Rect.fromLTWH(0, 0, w, h * 0.85)));
+      }
+      final azar = Random(31);
+      for (var i = 0; i < 12; i++) {
+        final paso = (azar.nextDouble() + t * (1 + i % 2)) % 1.0;
+        final x = azar.nextDouble() * w + 12 * sin(t * 2 * pi + i);
+        final y = h - paso * (h + 40) + 20;
+        final r = 5 + azar.nextDouble() * 14;
+        final c = Offset(x, y);
+        canvas.drawCircle(c, r, Paint()..color = fuerte.withAlpha(30));
+        canvas.drawCircle(
+            c,
+            r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4
+              ..color = Colors.white.withAlpha(170));
+        canvas.drawCircle(Offset(x - r * 0.35, y - r * 0.4), r * 0.2,
+            Paint()..color = Colors.white.withAlpha(210));
       }
     }
   }

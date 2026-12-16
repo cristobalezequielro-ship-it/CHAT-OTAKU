@@ -818,7 +818,10 @@ class _EditarPerfilState extends State<EditarPerfil> {
               height: 34,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: colorDe(c),
+                color: c == colorTornasol ? null : colorDe(c),
+                gradient: c == colorTornasol
+                    ? const SweepGradient(colors: gradienteTornasol)
+                    : null,
                 border: Border.all(
                     width: 3,
                     color: tono == c ? Colors.white : Colors.transparent),

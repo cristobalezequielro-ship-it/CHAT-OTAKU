@@ -10,9 +10,16 @@ import 'marcos.dart';
 /// Los estilos que cada quien puede elegir
 class Tema {
   const Tema(this.id, this.nombre, this.detalle, this.fondo, this.carta,
-      this.linea, this.texto, this.tenue, this.acento, this.brillo);
+      this.linea, this.texto, this.tenue, this.acento, this.brillo,
+      {this.degradado, this.lustre = false});
   final String id, nombre, detalle;
   final Color fondo, carta, linea, texto, tenue, acento, brillo;
+
+  /// Fondo con franjas de colores (cromo, tornasol, cristal...)
+  final List<Color>? degradado;
+
+  /// Brillo de vidrio en la parte de arriba
+  final bool lustre;
 }
 
 const temas = [
@@ -28,6 +35,53 @@ const temas = [
   Tema('lila', 'Lavanda', 'morado suave', Color(0xFF121019),
       Color(0xFF1C1927), Color(0xFF35304A), Color(0xFFECE8F6),
       Color(0xFF948CAB), Color(0xFF7A63B8), Color(0xFFC3B1F0)),
+  Tema('cromo', 'Cromo', 'acero pulido con reflejos', Color(0xFF0A0C0F),
+      Color(0xD9161A20), Color(0xFF4A5565), Color(0xFFEAF0F7),
+      Color(0xFF8A94A3), Color(0xFF9FB3C8), Color(0xFFD6E2F0),
+      degradado: [
+        Color(0xFF0A0C0F),
+        Color(0xFF2A313B),
+        Color(0xFF0C0E12),
+        Color(0xFF3A4452),
+        Color(0xFF0A0C0F)
+      ]),
+  Tema('matecromo', 'Mate cromo', 'grafito mate, sin brillo', Color(0xFF101112),
+      Color(0xFF1A1C1E), Color(0xFF34373A), Color(0xFFE4E6E8),
+      Color(0xFF8A8D91), Color(0xFF7A838C), Color(0xFFBCC2C8),
+      degradado: [Color(0xFF0F1011), Color(0xFF1D1F21), Color(0xFF121314)]),
+  Tema('tornasol', 'Tornasol', 'cambia de color según cómo lo veas',
+      Color(0xFF0B0A18), Color(0xCC15112A), Color(0xFF4B3A7A),
+      Color(0xFFF0ECFF), Color(0xFF9A92BA), Color(0xFF38C7B8),
+      Color(0xFFD79BFF),
+      degradado: [
+        Color(0xFF0B0A18),
+        Color(0xFF2B1B4D),
+        Color(0xFF0F3B45),
+        Color(0xFF4A1F5E),
+        Color(0xFF0B0A18)
+      ]),
+  Tema('aero', 'Frutiger Aero', 'agua, cielo y brillo de los 2000',
+      Color(0xFF04243A), Color(0xB3083A52), Color(0x80A8F0FF),
+      Color(0xFFEFFFFF), Color(0xFF9CCBD6), Color(0xFF3DDC97),
+      Color(0xFF7FE7FF),
+      lustre: true,
+      degradado: [
+        Color(0xFF04243A),
+        Color(0xFF0A5C73),
+        Color(0xFF0E8A7A),
+        Color(0xFF063A52)
+      ]),
+  Tema('vidrio', 'Cristal líquido', 'vidrio esmerilado translúcido',
+      Color(0xFF14101F), Color(0x33FFFFFF), Color(0x4DFFFFFF),
+      Color(0xFFFFFFFF), Color(0xFFC9C5DB), Color(0xFFA9C8FF),
+      Color(0xFFE6EEFF),
+      lustre: true,
+      degradado: [
+        Color(0xFF14101F),
+        Color(0xFF3A2A6B),
+        Color(0xFF1E4F8F),
+        Color(0xFF6B2F7E)
+      ]),
 ];
 
 final temaActual = ValueNotifier<Tema>(temas.first);
@@ -401,17 +455,44 @@ class Fondo extends StatelessWidget {
       builder: (context, actual, hijo) => AnimatedContainer(
         duration: const Duration(milliseconds: 450),
         decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.6),
-            radius: 1.2,
-            colors: [
-              Color.alphaBlend(actual.acento.withAlpha(38), actual.fondo),
-              actual.fondo
-            ],
-          ),
+          gradient: actual.degradado != null
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: actual.degradado!)
+              : RadialGradient(
+                  center: const Alignment(0, -0.6),
+                  radius: 1.2,
+                  colors: [
+                    Color.alphaBlend(actual.acento.withAlpha(38), actual.fondo),
+                    actual.fondo
+                  ],
+                ),
         ),
-        child: !animado
-            ? hijo
+        child: Stack(fit: StackFit.expand, children: [
+          if (actual.lustre)
+            IgnorePointer(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: FractionallySizedBox(
+                  heightFactor: 0.42,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white.withAlpha(46),
+                          Colors.white.withAlpha(0)
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          !animado
+            ? hijo!
             : Stack(fit: StackFit.expand, children: [
                 ValueListenableBuilder<String>(
                   valueListenable: fondoAppTipo,
@@ -430,6 +511,7 @@ class Fondo extends StatelessWidget {
                 ),
                 hijo!,
               ]),
+        ]),
       ),
     );
   }
@@ -688,7 +770,10 @@ class ElegirEstilo extends StatelessWidget {
                       height: 34,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: colorDe(c),
+                        color: c == colorTornasol ? null : colorDe(c),
+                        gradient: c == colorTornasol
+                            ? const SweepGradient(colors: gradienteTornasol)
+                            : null,
                         border: Border.all(
                             width: 3,
                             color: actualColor == c

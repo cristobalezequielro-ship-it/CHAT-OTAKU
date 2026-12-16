@@ -40,10 +40,16 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Estilo de burbujas (limpia/filo/barra/neón) en Ajustes; guardado en shared_preferences 'burbuja_estilo'.
 - lib/actualizar.dart: consulta GitHub releases/latest (repo debe ser público) y muestra banner "Actualizar"; también "Buscar actualización" en Ajustes.
 - apk.yml: firma con llave fija si existen los secretos ANDROID_KEYSTORE_BASE64 / _PASSWORD / ANDROID_KEY_ALIAS / _KEY_PASSWORD; notas del release = mensaje del commit.
-- No hay cambios de SQL.
+- (v8) No hay cambios de SQL.
 
 ## v0.1.21 (v9)
 - Diario: "Olvidé mi contraseña" (la clave está cifrada, no se puede ver): pedir_reinicio_diario → espera 24 h → reiniciar_clave_diario. Notas no se borran. Abrir el diario con la clave correcta cancela el reinicio.
 - Animación de entrada de mensajes: solo una vez por mensaje (`_yaAnimados`), curva easeOutCubic 280 ms (antes easeOutBack rebotaba y parecía doble).
 - textoError: errores de red se muestran como "Sin conexión...".
 - Requiere pegar todo todo.sql de nuevo (sección v9).
+
+## v0.1.22 (v10)
+- Temas nuevos: cromo, matecromo, tornasol, aero (Frutiger Aero), vidrio (cristal líquido). `Tema` ahora tiene `degradado` y `lustre` opcionales; `Fondo` los pinta. surface del ThemeData se mezcla con el fondo para que diálogos no sean translúcidos.
+- Animaciones nuevas (perfil y fondo de app): cromo, tornasol, vidrio, aero. Color especial `colorTornasol = 1` (cambia de tono solo).
+- Marcos nuevos: cromado, tornasol, cristal, aqua.
+- todo.sql: los checks viejos de animacion/marco ahora solo se quitan; la lista completa se agrega en la sección v10 (así no falla si ya hay valores nuevos). Hay que pegar todo.sql de nuevo.
