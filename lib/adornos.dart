@@ -19,6 +19,13 @@ const animaciones = {
   'murcielagos': 'Murciélagos',
   'cadenas': 'Cadenas',
   'petalos': 'Pétalos',
+  'estrellas': 'Estrellas',
+  'nieve': 'Nieve',
+  'matriz': 'Código',
+  'ecualizador': 'Ecualizador',
+  'notas': 'Notas',
+  'burbujas': 'Burbujas',
+  'aurora': 'Aurora',
 };
 
 /// Colores para las animaciones; el primero sigue tu estilo
@@ -303,6 +310,123 @@ class _PintorFondo extends CustomPainter {
                 ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
           canvas.drawOval(area, borde);
         }
+      }
+    } else if (tipo == 'estrellas') {
+      final azar = Random(21);
+      for (var i = 0; i < 46; i++) {
+        final x = azar.nextDouble() * w;
+        final y = azar.nextDouble() * h;
+        final r = 0.8 + azar.nextDouble() * 2.2;
+        final brillo = 0.5 + 0.5 * sin(t * 2 * pi * (1 + i % 3) + i);
+        final alfa = (60 + 195 * brillo).round();
+        canvas.drawCircle(Offset(x, y), r * 2.4,
+            Paint()..color = fuerte.withAlpha((alfa * 0.35).round()));
+        canvas.drawCircle(Offset(x, y), r, Paint()..color = Colors.white.withAlpha(alfa));
+        if (r > 2.2) {
+          final cruz = Paint()
+            ..color = claro.withAlpha(alfa)
+            ..strokeWidth = 1;
+          canvas.drawLine(Offset(x - r * 3, y), Offset(x + r * 3, y), cruz);
+          canvas.drawLine(Offset(x, y - r * 3), Offset(x, y + r * 3), cruz);
+        }
+      }
+    } else if (tipo == 'nieve') {
+      final azar = Random(8);
+      for (var i = 0; i < 48; i++) {
+        final paso = (azar.nextDouble() + t * (1 + i % 3)) % 1.0;
+        final x = azar.nextDouble() * w + 16 * sin(t * 2 * pi * (1 + i % 2) + i);
+        final y = paso * (h + 20) - 10;
+        final r = 1.4 + azar.nextDouble() * 2.8;
+        canvas.drawCircle(Offset(x, y), r * 2, Paint()..color = fuerte.withAlpha(35));
+        canvas.drawCircle(Offset(x, y), r, Paint()..color = Colors.white.withAlpha(220));
+      }
+    } else if (tipo == 'matriz') {
+      const columnas = 16;
+      for (var c = 0; c < columnas; c++) {
+        final x = w * (c + 0.5) / columnas;
+        final paso = (c * 0.37 + t * (1 + c % 3)) % 1.0;
+        final cabeza = paso * (h + 220) - 110;
+        for (var j = 0; j < 11; j++) {
+          final alfa = (255 * (1 - j / 11)).round();
+          final color = j == 0 ? Colors.white : fuerte;
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  Rect.fromCenter(center: Offset(x, cabeza - j * 17), width: 7, height: 13),
+                  const Radius.circular(2)),
+              Paint()..color = color.withAlpha(alfa));
+        }
+      }
+    } else if (tipo == 'ecualizador') {
+      const barras = 22;
+      final ancho = w / barras;
+      for (var i = 0; i < barras; i++) {
+        final alto = h * 0.1 +
+            h * 0.3 * (0.5 + 0.5 * sin(t * 2 * pi * (1 + i % 3) + i * 1.3));
+        final area = Rect.fromLTWH(i * ancho + 3, h - alto, ancho - 6, alto);
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(area, const Radius.circular(4)),
+            Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [claro, fuerte.withAlpha(60)],
+              ).createShader(area));
+      }
+    } else if (tipo == 'notas') {
+      const signos = ['♪', '♫', '♩', '♬'];
+      final azar = Random(4);
+      for (var i = 0; i < 12; i++) {
+        final paso = (azar.nextDouble() + t * (1 + i % 2)) % 1.0;
+        final x = azar.nextDouble() * w + 18 * sin(t * 2 * pi + i);
+        final y = h - paso * (h + 40) + 10;
+        final lapiz = TextPainter(
+          text: TextSpan(
+              text: signos[i % 4],
+              style: TextStyle(
+                  fontSize: 18 + azar.nextDouble() * 18,
+                  color: (i.isEven ? claro : fuerte)
+                      .withAlpha((230 * (1 - paso)).round()))),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        lapiz.paint(canvas, Offset(x, y));
+      }
+    } else if (tipo == 'burbujas') {
+      final azar = Random(15);
+      for (var i = 0; i < 16; i++) {
+        final paso = (azar.nextDouble() + t * (1 + i % 2)) % 1.0;
+        final x = azar.nextDouble() * w + 14 * sin(t * 2 * pi * (1 + i % 2) + i);
+        final y = h - paso * (h + 60) + 20;
+        final r = 6 + azar.nextDouble() * 16;
+        canvas.drawCircle(Offset(x, y), r, Paint()..color = fuerte.withAlpha(28));
+        canvas.drawCircle(
+            Offset(x, y),
+            r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.6
+              ..color = Colors.white.withAlpha(150));
+        canvas.drawCircle(Offset(x - r * 0.35, y - r * 0.35), r * 0.18,
+            Paint()..color = Colors.white.withAlpha(200));
+      }
+    } else if (tipo == 'aurora') {
+      for (var k = 0; k < 3; k++) {
+        final camino = Path();
+        for (var x = 0.0; x <= w + 12; x += 12) {
+          final y = h * 0.16 + k * 34 + 26 * sin(x / 70 + t * 2 * pi + k * 2);
+          if (x == 0) {
+            camino.moveTo(x, y);
+          } else {
+            camino.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(
+            camino,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 46
+              ..strokeCap = StrokeCap.round
+              ..color = (k.isEven ? claro : fuerte).withAlpha(75)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22));
       }
     }
   }

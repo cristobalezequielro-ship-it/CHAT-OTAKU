@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'adornos.dart';
 import 'main.dart';
 import 'marcos.dart';
 
@@ -78,6 +79,8 @@ Future<void> cargarTema() async {
     final id = guardado.getString('tema');
     temaActual.value =
         temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
+    fondoAppTipo.value = guardado.getString('fondo_app') ?? 'ninguna';
+    fondoAppColor.value = guardado.getInt('fondo_app_color') ?? colorAuto;
   } catch (_) {}
 }
 
@@ -355,9 +358,23 @@ class Esquinas extends StatelessWidget {
       foregroundPainter: _PintorEsquinas(tema.brillo), child: child);
 }
 
+/// Animación de fondo de toda la app (solo se guarda en tu celular)
+final fondoAppTipo = ValueNotifier<String>('ninguna');
+final fondoAppColor = ValueNotifier<int>(colorAuto);
+
+void ponerFondoApp(String tipo, int color) {
+  fondoAppTipo.value = tipo;
+  fondoAppColor.value = color;
+  SharedPreferences.getInstance().then((p) {
+    p.setString('fondo_app', tipo);
+    p.setInt('fondo_app_color', color);
+  }, onError: (_) {});
+}
+
 class Fondo extends StatelessWidget {
-  const Fondo({super.key, required this.child});
+  const Fondo({super.key, required this.child, this.animado = false});
   final Widget child;
+  final bool animado;
 
   @override
   Widget build(BuildContext context) {
@@ -376,7 +393,26 @@ class Fondo extends StatelessWidget {
             ],
           ),
         ),
-        child: hijo,
+        child: !animado
+            ? hijo
+            : Stack(fit: StackFit.expand, children: [
+                ValueListenableBuilder<String>(
+                  valueListenable: fondoAppTipo,
+                  builder: (context, tipo, _) => tipo == 'ninguna'
+                      ? const SizedBox.shrink()
+                      : IgnorePointer(
+                          child: Opacity(
+                            opacity: 0.45,
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: fondoAppColor,
+                              builder: (context, c, _) =>
+                                  FondoAnimado(tipo, color: c),
+                            ),
+                          ),
+                        ),
+                ),
+                hijo!,
+              ]),
       ),
     );
   }
@@ -421,7 +457,7 @@ Future<T?> abrir<T>(BuildContext context, Widget pagina) {
     PageRouteBuilder<T>(
       opaque: true,
       transitionDuration: const Duration(milliseconds: 320),
-      pageBuilder: (_, __, ___) => Fondo(child: pagina),
+      pageBuilder: (_, __, ___) => Fondo(animado: true, child: pagina),
       transitionsBuilder: (_, animacion, __, hijo) {
         final curva =
             CurvedAnimation(parent: animacion, curve: Curves.easeOutCubic);
@@ -604,6 +640,52 @@ class ElegirEstilo extends StatelessWidget {
                       : null,
                 ),
               ),
+            const SizedBox(height: 18),
+            Text('Fondo animado de la app', style: titulo(19)),
+            const Separador(),
+            const SizedBox(height: 6),
+            Text('Solo lo ves tú. Gasta un poco más de batería.',
+                style: TextStyle(color: gris)),
+            const SizedBox(height: 10),
+            ValueListenableBuilder<String>(
+              valueListenable: fondoAppTipo,
+              builder: (context, tipo, _) => Wrap(spacing: 8, children: [
+                for (final a in animaciones.entries)
+                  ChoiceChip(
+                    label: Text(a.value),
+                    selected: tipo == a.key,
+                    onSelected: (_) => ponerFondoApp(a.key, fondoAppColor.value),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<int>(
+              valueListenable: fondoAppColor,
+              builder: (context, actualColor, _) =>
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final c in coloresAnimacion)
+                  GestureDetector(
+                    onTap: () => ponerFondoApp(fondoAppTipo.value, c),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colorDe(c),
+                        border: Border.all(
+                            width: 3,
+                            color: actualColor == c
+                                ? Colors.white
+                                : Colors.transparent),
+                      ),
+                      child: c == colorAuto
+                          ? const Icon(Icons.auto_awesome,
+                              size: 16, color: Colors.black)
+                          : null,
+                    ),
+                  ),
+              ]),
+            ),
           ],
         ),
       ),

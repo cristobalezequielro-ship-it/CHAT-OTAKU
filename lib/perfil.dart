@@ -10,6 +10,7 @@ import 'apoyo.dart';
 import 'archivos.dart';
 import 'buscar.dart';
 import 'estado.dart';
+import 'gente.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'grupos.dart';
@@ -254,7 +255,12 @@ class _VerPerfilState extends State<VerPerfil> {
             Estrella(
               cuantas: (p['estrellas'] as num).toInt(),
               encendida: mio || sigo,
-              alTocar: mio || ocupado ? null : () => estrella(sigo),
+              alTocar: mio
+                  ? () => abrir<void>(
+                      context, ListaEstrellas(usuario: widget.usuario))
+                  : ocupado
+                      ? null
+                      : () => estrella(sigo),
             ),
           ],
         ),

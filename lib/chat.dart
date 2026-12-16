@@ -6,6 +6,7 @@ import 'avisos.dart';
 import 'buscar.dart';
 import 'conversacion.dart';
 import 'estado.dart';
+import 'gente.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'privados.dart';
@@ -207,6 +208,12 @@ class _ChatState extends State<Chat> {
         pagina == 0 ? 'Chat general' : 'Privados',
         logo: const LogoTribal(lado: 40),
         acciones: [
+          IconButton(
+            tooltip: 'Quién está conectado',
+            onPressed: () =>
+                abrir<void>(context, Conectados(usuario: widget.usuario)),
+            icon: const Icon(Icons.people),
+          ),
           IconButton(
             tooltip: 'Buscar personas',
             onPressed: () => abrir<void>(

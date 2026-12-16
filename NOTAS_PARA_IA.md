@@ -30,3 +30,6 @@ Pendiente: aviso al celular del admin (push con Firebase), probar todo en celula
 
 ## v0.1.18 (versión 6)
 Música se reproduce dentro de la app (WebView con embed de Spotify/YouTube/SoundCloud/Apple Music, lib/musica.dart). Grupos: se eligen personas de contactos (estrellas + chats) o buscando (lib/buscar.dart ElegirPersonas). Búsqueda por nombre o ID (rpc buscar_personas). Estados en línea/desconectado/no molestar/durmiendo con animación (lib/estado.dart, tabla presencia, latido cada 45 s). Silenciar chats privados (tabla silenciados). Palomitas enviado/entregado/leído en privados (columnas privados.entregado y visto; perfiles.recibos apaga la confirmación de lectura).
+
+## v0.1.19 (versión 7)
+Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pantalla Personas con filtro conectados/desconectados (icono de gente en Chat), 7 animaciones nuevas de perfil (estrellas, nieve, código, ecualizador, notas, burbujas, aurora), 7 marcos nuevos (neon, hielo, sakura, orbitas, corona, halo, glitch) y fondo animado de TODA la app elegible en Elegir estilo (solo local, shared_preferences fondo_app).

@@ -2441,3 +2441,54 @@ begin
 end $$;
 revoke execute on function public.crear_grupo_con(text, uuid[]) from public;
 grant execute on function public.crear_grupo_con(text, uuid[]) to authenticated;
+
+-- ===== version 7: lista de estrellas, gente conectada, mas animaciones y marcos =====
+alter table public.perfiles drop constraint if exists perfiles_animacion_check;
+alter table public.perfiles add constraint perfiles_animacion_check
+  check (animacion in ('ninguna', 'espinas', 'alas', 'telarana', 'lluvia', 'sigilo', 'corazones', 'cruces', 'llamas', 'rayos', 'murcielagos', 'cadenas', 'petalos',
+    'estrellas', 'nieve', 'matriz', 'ecualizador', 'notas', 'burbujas', 'aurora'));
+alter table public.perfiles drop constraint if exists perfiles_marco_check;
+alter table public.perfiles add constraint perfiles_marco_check
+  check (marco in ('ninguno', 'cromo', 'rgb', 'sangre', 'flamas', 'espinas', 'tribal', 'alas', 'cuernos',
+    'neon', 'hielo', 'sakura', 'orbitas', 'corona', 'halo', 'glitch'));
+
+create or replace function public.mis_seguidores()
+returns table (id uuid, nombre text, foto text, color bigint, codigo text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, p.codigo
+  from public.seguidores s join public.perfiles p on p.id = s.seguidor
+  where s.seguido = auth.uid() and not public.bloqueo_entre(auth.uid(), p.id)
+  order by p.nombre limit 300;
+$$;
+create or replace function public.mis_seguidos()
+returns table (id uuid, nombre text, foto text, color bigint, codigo text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, p.codigo
+  from public.seguidores s join public.perfiles p on p.id = s.seguido
+  where s.seguidor = auth.uid() and not public.bloqueo_entre(auth.uid(), p.id)
+  order by p.nombre limit 300;
+$$;
+create or replace function public.personas()
+returns table (id uuid, nombre text, foto text, color bigint, codigo text, estado text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, p.codigo,
+    case when r.modo = 'no_molestar' then 'no_molestar'
+         when r.modo = 'durmiendo' then 'durmiendo'
+         when r.modo = 'auto' and r.visto > now() - interval '2 minutes' then 'online'
+         else 'offline' end
+  from public.perfiles p left join public.presencia r on r.usuario = p.id
+  where p.id <> auth.uid() and not public.bloqueo_entre(auth.uid(), p.id)
+    and not exists (select 1 from public.suspensiones s where s.usuario = p.id and s.hasta > now())
+  order by (case when r.modo = 'auto' and r.visto > now() - interval '2 minutes' then 0
+                 when r.modo in ('no_molestar', 'durmiendo') then 1 else 2 end),
+           r.visto desc nulls last, p.nombre
+  limit 300;
+$$;
+do $$
+declare f text;
+begin
+  foreach f in array array['mis_seguidores()', 'mis_seguidos()', 'personas()'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

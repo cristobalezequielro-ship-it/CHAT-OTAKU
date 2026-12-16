@@ -262,7 +262,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(fit: StackFit.expand, children: [
+      body: Fondo(animado: true, child: Stack(fit: StackFit.expand, children: [
         capa(0, Chat(usuario: widget.usuario)),
         capa(
             1,
@@ -270,7 +270,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
                 id: widget.usuario.id,
                 usuario: widget.usuario,
                 refrescar: refrescarPerfil)),
-      ]),
+      ])),
       bottomNavigationBar: NavigationBar(
         backgroundColor: tema.fondo,
         indicatorColor: tema.acento.withAlpha(120),

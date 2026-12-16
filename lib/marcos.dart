@@ -15,6 +15,13 @@ const marcos = [
   'tribal',
   'alas',
   'cuernos',
+  'neon',
+  'hielo',
+  'sakura',
+  'orbitas',
+  'corona',
+  'halo',
+  'glitch',
 ];
 
 class MarcoAnimado extends StatefulWidget {
@@ -94,6 +101,47 @@ class PintorMarco extends CustomPainter {
           Color(0xFFE01E00),
           Color(0xFFFF8A00),
           Color(0xFFFFF1A8),
+        ];
+      case 'neon':
+        return const [
+          Color(0xFF00F0FF),
+          Color(0xFFFF2BD6),
+          Color(0xFF00F0FF),
+          Color(0xFFFF2BD6),
+          Color(0xFF00F0FF),
+        ];
+      case 'hielo':
+        return const [
+          Color(0xFFFFFFFF),
+          Color(0xFF8FE3FF),
+          Color(0xFFE8FAFF),
+          Color(0xFF4FB4FF),
+          Color(0xFFFFFFFF),
+        ];
+      case 'sakura':
+        return const [
+          Color(0xFFFFD6E6),
+          Color(0xFFFF7FB0),
+          Color(0xFFFFEEF4),
+          Color(0xFFFF9EC4),
+          Color(0xFFFFD6E6),
+        ];
+      case 'corona':
+      case 'halo':
+        return const [
+          Color(0xFFFFF4B0),
+          Color(0xFFFFC53D),
+          Color(0xFFFFE680),
+          Color(0xFFD99A00),
+          Color(0xFFFFF4B0),
+        ];
+      case 'glitch':
+        return const [
+          Color(0xFFFFFFFF),
+          Color(0xFF00E5FF),
+          Color(0xFFFF1F5A),
+          Color(0xFF00E5FF),
+          Color(0xFFFFFFFF),
         ];
       default:
         return const [
@@ -198,9 +246,122 @@ class PintorMarco extends CustomPainter {
       }
       canvas.drawPath(camino, pintura);
     }
+    if (tipo == 'hielo') {
+      const cristales = 12;
+      final camino = Path();
+      for (var i = 0; i < cristales; i++) {
+        final base = i * 2 * pi / cristales;
+        final largo = radio * (1.3 + 0.16 * (i % 3) + 0.04 * sin(giro * 2 + i));
+        final a = punto(base - 0.13, radio * 1.06);
+        final b = punto(base, largo);
+        final c = punto(base + 0.13, radio * 1.06);
+        camino
+          ..moveTo(a.dx, a.dy)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(c.dx, c.dy)
+          ..close();
+      }
+      canvas.drawPath(camino, pintura);
+    } else if (tipo == 'sakura') {
+      for (var i = 0; i < 6; i++) {
+        final base = giro + i * 2 * pi / 6;
+        final c = punto(base, radio * (1.26 + 0.05 * sin(giro * 2 + i)));
+        canvas.save();
+        canvas.translate(c.dx, c.dy);
+        canvas.rotate(base * 2);
+        final petalo = Path()
+          ..moveTo(0, -radio * 0.2)
+          ..quadraticBezierTo(radio * 0.2, 0, 0, radio * 0.22)
+          ..quadraticBezierTo(-radio * 0.2, 0, 0, -radio * 0.2);
+        canvas.drawPath(petalo, Paint()..color = colores[i.isEven ? 1 : 0]);
+        canvas.restore();
+      }
+    } else if (tipo == 'orbitas') {
+      for (var i = 0; i < 3; i++) {
+        final angulo = giro * (i + 1) + i * 2.1;
+        final p = punto(angulo, radio * (1.2 + 0.12 * i));
+        canvas.drawCircle(
+            p,
+            radio * 0.16,
+            Paint()
+              ..color = tema.brillo.withAlpha(150)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, radio * 0.12));
+        canvas.drawCircle(p, radio * 0.085, Paint()..color = Colors.white);
+      }
+      canvas.drawCircle(
+          centro,
+          radio * 1.3,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = tema.brillo.withAlpha(70));
+    } else if (tipo == 'corona') {
+      final arriba = centro.dy - radio * 1.05;
+      final ancho = radio * 1.05;
+      final corona = Path()
+        ..moveTo(centro.dx - ancho, arriba)
+        ..lineTo(centro.dx - ancho * 1.05, arriba - radio * 0.55)
+        ..lineTo(centro.dx - ancho * 0.5, arriba - radio * 0.2)
+        ..lineTo(centro.dx, arriba - radio * 0.75)
+        ..lineTo(centro.dx + ancho * 0.5, arriba - radio * 0.2)
+        ..lineTo(centro.dx + ancho * 1.05, arriba - radio * 0.55)
+        ..lineTo(centro.dx + ancho, arriba)
+        ..close();
+      canvas.drawPath(corona, brillo);
+      canvas.drawPath(corona, pintura);
+      canvas.drawCircle(Offset(centro.dx, arriba - radio * 0.75), radio * 0.08,
+          Paint()..color = Colors.white);
+    } else if (tipo == 'halo') {
+      final subida = sin(giro) * radio * 0.05;
+      final aro = Rect.fromCenter(
+          center: Offset(centro.dx, centro.dy - radio * 1.28 + subida),
+          width: radio * 1.3,
+          height: radio * 0.38);
+      canvas.drawOval(
+          aro,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = radio * 0.22
+            ..color = colores[1].withAlpha(120)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, radio * 0.14));
+      canvas.drawOval(
+          aro,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = radio * 0.1
+            ..shader = SweepGradient(colors: colores, transform: GradientRotation(giro))
+                .createShader(aro));
+    } else if (tipo == 'glitch') {
+      final salto = sin(giro * 5) * radio * 0.07 * (sin(giro * 2) > 0.3 ? 1 : 0.25);
+      for (final par in [
+        [colores[2], salto],
+        [colores[1], -salto]
+      ]) {
+        canvas.drawCircle(
+            centro + Offset(par[1] as double, 0),
+            radio * 1.1,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = radio * 0.1
+              ..color = (par[0] as Color).withAlpha(200));
+      }
+    } else if (tipo == 'neon') {
+      final latido = 0.5 + 0.5 * sin(giro * 2);
+      canvas.drawCircle(
+          centro,
+          radio * (1.22 + 0.04 * latido),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = radio * 0.08
+            ..color = colores[1].withAlpha((90 + 120 * latido).round())
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, radio * 0.1));
+    }
     pintura
       ..style = PaintingStyle.stroke
       ..strokeWidth = radio * 0.14;
+    if (tipo == 'halo' || tipo == 'corona') {
+      pintura.strokeWidth = radio * 0.08;
+    }
     canvas.drawCircle(centro, radio * 1.08, pintura);
   }
 
