@@ -71,8 +71,7 @@ class FondoAnimado extends StatefulWidget {
 class _FondoAnimadoState extends State<FondoAnimado>
     with SingleTickerProviderStateMixin {
   late final AnimationController control =
-      AnimationController(vsync: this, duration: const Duration(seconds: 6))
-        ..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 6));
 
   @override
   void dispose() {
@@ -82,6 +81,11 @@ class _FondoAnimadoState extends State<FondoAnimado>
 
   @override
   Widget build(BuildContext context) {
+    if (modoLigero.value) {
+      control.stop();
+      return const SizedBox.shrink();
+    }
+    if (!control.isAnimating) control.repeat();
     return IgnorePointer(
       child: RepaintBoundary(
         child: ClipRect(

@@ -42,8 +42,7 @@ class MarcoAnimado extends StatefulWidget {
 class _MarcoAnimadoState extends State<MarcoAnimado>
     with SingleTickerProviderStateMixin {
   late final AnimationController control =
-      AnimationController(vsync: this, duration: const Duration(seconds: 3))
-        ..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 3));
 
   @override
   void dispose() {
@@ -54,6 +53,13 @@ class _MarcoAnimadoState extends State<MarcoAnimado>
   @override
   Widget build(BuildContext context) {
     final lado = widget.radio * 2.9;
+    if (modoLigero.value) {
+      control
+        ..stop()
+        ..value = 0.25;
+    } else if (!control.isAnimating) {
+      control.repeat();
+    }
     return SizedBox(
       width: lado,
       height: lado,

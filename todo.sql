@@ -2536,3 +2536,141 @@ alter table public.perfiles add constraint perfiles_marco_check
   check (marco in ('ninguno', 'cromo', 'rgb', 'sangre', 'flamas', 'espinas', 'tribal', 'alas', 'cuernos',
     'neon', 'hielo', 'sakura', 'orbitas', 'corona', 'halo', 'glitch',
     'cromado', 'tornasol', 'cristal', 'aqua'));
+
+-- ===== version 11: borrar mensajes, pais, notas de musica, "se unio", reinicio de 15 min =====
+-- Borrar mensajes (solo los tuyos; el admin puede borrar los del chat general).
+-- Si el mensaje ya fue reportado se queda guardado pero tapado, para revisarlo.
+alter table public.mensajes add column if not exists borrado boolean not null default false;
+alter table public.mensajes add column if not exists sistema boolean not null default false;
+alter table public.privados add column if not exists borrado boolean not null default false;
+alter table public.grupo_mensajes add column if not exists borrado boolean not null default false;
+create or replace function public.borrar_mensaje(t text, i bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare puede boolean := false;
+begin
+  if t = 'mensajes' then
+    select (autor = auth.uid() or public.soy_admin()) into puede from public.mensajes where id = i;
+    if not coalesce(puede, false) then raise exception 'No puedes borrar ese mensaje'; end if;
+    if exists (select 1 from public.reportes where mensaje = i) then
+      update public.mensajes set borrado = true where id = i;
+    else
+      delete from public.mensajes where id = i;
+    end if;
+  elsif t = 'privados' then
+    select (de = auth.uid()) into puede from public.privados where id = i;
+    if not coalesce(puede, false) then raise exception 'No puedes borrar ese mensaje'; end if;
+    if exists (select 1 from public.reportes_privado where mensaje = i) then
+      update public.privados set borrado = true where id = i;
+    else
+      delete from public.privados where id = i;
+    end if;
+  elsif t = 'grupo_mensajes' then
+    select (autor = auth.uid()) into puede from public.grupo_mensajes where id = i;
+    if not coalesce(puede, false) then raise exception 'No puedes borrar ese mensaje'; end if;
+    if exists (select 1 from public.reportes_grupo where mensaje = i) then
+      update public.grupo_mensajes set borrado = true where id = i;
+    else
+      delete from public.grupo_mensajes where id = i;
+    end if;
+  else
+    raise exception 'Mensaje no valido';
+  end if;
+end $$;
+revoke execute on function public.borrar_mensaje(text, bigint) from public;
+grant execute on function public.borrar_mensaje(text, bigint) to authenticated;
+
+-- De donde eres (bandera discreta en el perfil)
+alter table public.perfiles add column if not exists pais text check (pais is null or pais ~ '^[A-Z]{2}$');
+grant insert (pais), update (pais) on public.perfiles to authenticated;
+drop function if exists public.perfil_publico(uuid);
+create or replace function public.perfil_publico(u uuid)
+returns table (nombre text, color bigint, foto text, descripcion text, genero text, estrellas integer, marco text, la_sigo boolean, edad integer, fondo text, animacion text, comparte_diario boolean, color_animacion bigint, comentarios boolean, codigo text, pais text)
+language sql stable security definer set search_path = '' as $$
+  select p.nombre, p.color, p.foto, p.descripcion, p.genero, p.estrellas, p.marco,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = u),
+    case when p.nacimiento <= current_date - interval '18 years'
+      then extract(year from age(p.nacimiento))::integer end,
+    p.fondo, p.animacion,
+    coalesce((select compartir from public.diario_claves where usuario = u), false),
+    p.color_animacion, p.comentarios, p.codigo, p.pais
+  from public.perfiles p
+  where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+revoke execute on function public.perfil_publico(uuid) from public;
+grant execute on function public.perfil_publico(uuid) to authenticated;
+
+-- Reiniciar la contraseña del diario ahora tarda 15 minutos
+create or replace function public.pedir_reinicio_diario() returns timestamptz
+language plpgsql security definer set search_path = '' as $$
+declare r timestamptz;
+begin
+  update public.diario_claves set reinicio = coalesce(reinicio, now() + interval '15 minutes')
+  where usuario = auth.uid() returning reinicio into r;
+  return r;
+end $$;
+
+-- Nota de musica: una por persona, dura 24 horas
+create table if not exists public.notas_musica (
+  usuario uuid primary key default auth.uid() references auth.users on delete cascade,
+  enlace text not null check (char_length(enlace) <= 300 and enlace ~* '^https?://'),
+  texto text not null default '' check (char_length(texto) <= 40),
+  creado timestamptz not null default now()
+);
+alter table public.notas_musica enable row level security;
+revoke all on public.notas_musica from authenticated;
+create or replace function public.poner_nota(e text, t text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = auth.uid() and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  insert into public.notas_musica (usuario, enlace, texto, creado)
+  values (auth.uid(), trim(e), left(trim(coalesce(t, '')), 40), now())
+  on conflict (usuario) do update
+    set enlace = excluded.enlace, texto = excluded.texto, creado = now();
+end $$;
+create or replace function public.quitar_nota() returns void
+language sql security definer set search_path = '' as $$
+  delete from public.notas_musica where usuario = auth.uid();
+$$;
+create or replace function public.admin_quitar_nota(u uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'Solo el admin'; end if;
+  delete from public.notas_musica where usuario = u;
+end $$;
+create or replace function public.notas_activas()
+returns table (usuario uuid, nombre text, foto text, color bigint, enlace text, texto text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select n.usuario, p.nombre, p.foto, p.color, n.enlace, n.texto, n.creado
+  from public.notas_musica n join public.perfiles p on p.id = n.usuario
+  where n.creado > now() - interval '24 hours'
+    and (n.usuario = auth.uid() or not public.bloqueo_entre(auth.uid(), n.usuario))
+    and not exists (select 1 from public.suspensiones s where s.usuario = n.usuario and s.hasta > now())
+  order by (n.usuario = auth.uid()) desc, n.creado desc
+  limit 60;
+$$;
+do $$
+declare f text;
+begin
+  foreach f in array array['poner_nota(text, text)', 'quitar_nota()',
+      'admin_quitar_nota(uuid)', 'notas_activas()'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;
+
+-- "X se ha unido": mensaje del sistema en el chat general al crear un perfil
+create or replace function public.avisar_nuevo() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.mensajes (autor, nombre, color, texto, sistema)
+  values (new.id, new.nombre, new.color, '¡' || new.nombre || ' se ha unido a Chat Otaku!', true);
+  return new;
+exception when others then
+  return new; -- si algo falla, el perfil se crea igual
+end $$;
+drop trigger if exists avisar_nuevo on public.perfiles;
+create trigger avisar_nuevo after insert on public.perfiles
+  for each row execute function public.avisar_nuevo();

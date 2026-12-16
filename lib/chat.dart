@@ -138,6 +138,17 @@ class _ChatState extends State<Chat> {
               if (nuevo != null) ponerEstiloBurbuja(nuevo);
             },
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.speed),
+            title: const Text('Modo ligero'),
+            subtitle: Text('Sin animaciones: más fluido y gasta menos batería',
+                style: TextStyle(color: gris)),
+            value: modoLigero.value,
+            onChanged: (v) {
+              Navigator.pop(hoja);
+              ponerLigero(v);
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.system_update),
             title: const Text('Buscar actualización'),

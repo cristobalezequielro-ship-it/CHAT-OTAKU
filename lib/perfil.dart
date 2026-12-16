@@ -17,6 +17,7 @@ import 'grupos.dart';
 import 'main.dart';
 import 'marcos.dart';
 import 'muro.dart';
+import 'paises.dart';
 import 'privados.dart';
 import 'recortar.dart';
 
@@ -189,6 +190,7 @@ class _VerPerfilState extends State<VerPerfil> {
     final fotoGoogle =
         mio ? (widget.usuario.userMetadata?['avatar_url'] as String?) : null;
     final edad = p['edad'] as int?;
+    final pais = p['pais'] as String?;
     final foto = p['foto'] as String?;
     final fondo = p['fondo'] as String?;
     final animacion = p['animacion'] as String? ?? 'ninguna';
@@ -239,6 +241,7 @@ class _VerPerfilState extends State<VerPerfil> {
                       [
                         if (edad != null) '$edad años',
                         if (genero != 'Prefiero no decir') genero,
+                        if (pais != null && pais.isNotEmpty) bandera(pais),
                       ].join(' · '),
                       style: const TextStyle(color: Colors.white70)),
                   EstadoVivo(widget.id, claro: true),
@@ -529,6 +532,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   final nombre = TextEditingController();
   final descripcion = TextEditingController();
   String genero = 'Prefiero no decir';
+  String? pais;
   String? rutaFoto;
   DateTime? nacimiento;
   Color color = const Color(0xFFDCD9D4);
@@ -576,6 +580,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         color = colorDe(fila['color'] as num);
         descripcion.text = fila['descripcion'] as String? ?? '';
         genero = fila['genero'] as String? ?? genero;
+        pais = fila['pais'] as String?;
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
         privados = fila['privados'] as bool? ?? true;
@@ -613,6 +618,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'nombre': nombre.text.trim(),
         'descripcion': descripcion.text.trim(),
         'genero': genero,
+        'pais': pais,
         'marco': marco,
         'privados': privados,
         'animacion': animacion,
@@ -744,6 +750,22 @@ class _EditarPerfilState extends State<EditarPerfil> {
             onSelected: (_) => setState(() => genero = g),
           ),
       ]),
+      const SizedBox(height: 12),
+      Text('¿De dónde eres? (opcional, se ve una banderita)',
+          style: TextStyle(color: gris)),
+      DropdownButton<String?>(
+        isExpanded: true,
+        value: pais,
+        hint: const Text('Prefiero no decir'),
+        items: [
+          const DropdownMenuItem<String?>(
+              value: null, child: Text('Prefiero no decir')),
+          for (final e in paises.entries)
+            DropdownMenuItem<String?>(
+                value: e.key, child: Text('${bandera(e.key)}  ${e.value}')),
+        ],
+        onChanged: (v) => setState(() => pais = v),
+      ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Permitir mensajes privados'),

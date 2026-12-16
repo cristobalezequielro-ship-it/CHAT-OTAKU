@@ -349,23 +349,62 @@ class _ConversacionState extends State<Conversacion>
     }
   }
 
+  Future<void> borrar(Map<String, dynamic> m) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('¿Borrar este mensaje?'),
+        content: const Text('Se borra para todos y no se puede deshacer.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Borrar')),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+    try {
+      await db.rpc('borrar_mensaje',
+          params: {'t': tabla, 'i': (m['id'] as num).toInt()});
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   void opciones(Map<String, dynamic> m) {
     final autor = autorDe(m);
     final mio = autor == widget.usuario.id;
     final nombre = m['nombre'] as String;
+    final sistema = m['sistema'] == true;
+    final puedeBorrar = m['borrado'] != true &&
+        (mio || (!privado && !esGrupo && esAdmin.value));
+    if (sistema && !puedeBorrar) return;
     showModalBottomSheet<void>(
       context: context,
       builder: (hoja) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.reply),
-            title: const Text('Responder'),
-            onTap: () {
-              Navigator.pop(hoja);
-              responder(m);
-            },
-          ),
-          if (!mio) ...[
+          if (!sistema)
+            ListTile(
+              leading: const Icon(Icons.reply),
+              title: const Text('Responder'),
+              onTap: () {
+                Navigator.pop(hoja);
+                responder(m);
+              },
+            ),
+          if (puedeBorrar)
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Borrar mensaje'),
+              onTap: () {
+                Navigator.pop(hoja);
+                borrar(m);
+              },
+            ),
+          if (!mio && !sistema) ...[
             ListTile(
               leading: const Icon(Icons.flag),
               title: const Text('Reportar mensaje'),
@@ -391,6 +430,42 @@ class _ConversacionState extends State<Conversacion>
   bool oculto(Map<String, dynamic> m) => m['oculto'] as bool;
 
   Widget burbuja(Map<String, dynamic> m) {
+    if (m['sistema'] == true) {
+      return GestureDetector(
+        onLongPress: () => opciones(m),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: tema.carta,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: tema.linea),
+              ),
+              child: Text(m['texto'] as String,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: gris, fontSize: 12.5)),
+            ),
+          ),
+        ),
+      );
+    }
+    if (m['borrado'] == true) {
+      final suyo = autorDe(m) == widget.usuario.id;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment:
+              suyo ? MainAxisAlignment.end : MainAxisAlignment.start,
+          children: [
+            Text('Mensaje eliminado',
+                style: TextStyle(
+                    color: gris, fontSize: 12, fontStyle: FontStyle.italic)),
+          ],
+        ),
+      );
+    }
     final autor = autorDe(m);
     final mio = autor == widget.usuario.id;
     final elegido = colorMio;
@@ -403,7 +478,8 @@ class _ConversacionState extends State<Conversacion>
     final tapado = oculto(m);
     final creado = DateTime.parse(m['creado'] as String).toLocal();
     final hora = TimeOfDay.fromDateTime(creado).format(context);
-    final reciente = DateTime.now().difference(creado).inSeconds.abs() < 6 &&
+    final reciente = !modoLigero.value &&
+        DateTime.now().difference(creado).inSeconds.abs() < 6 &&
         _yaAnimados.add(m['id']);
     final cita = m['respuesta_texto'] as String?;
     final sticker = tapado ? null : m['sticker'] as String?;
@@ -552,7 +628,8 @@ class _ConversacionState extends State<Conversacion>
           reverse: true,
           padding: const EdgeInsets.all(10),
           itemCount: filas.length,
-          itemBuilder: (_, i) => burbuja(filas[i]),
+          itemBuilder: (_, i) => RepaintBoundary(
+              key: ValueKey(filas[i]['id']), child: burbuja(filas[i])),
         );
       },
     );

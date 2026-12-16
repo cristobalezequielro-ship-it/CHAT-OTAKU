@@ -53,3 +53,14 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Animaciones nuevas (perfil y fondo de app): cromo, tornasol, vidrio, aero. Color especial `colorTornasol = 1` (cambia de tono solo).
 - Marcos nuevos: cromado, tornasol, cristal, aqua.
 - todo.sql: los checks viejos de animacion/marco ahora solo se quitan; la lista completa se agrega en la sección v10 (así no falla si ya hay valores nuevos). Hay que pegar todo.sql de nuevo.
+
+## v0.1.25 (v11)
+- Borrar mensajes: RPC `borrar_mensaje(t, i)` (propios; admin en chat general). Si el mensaje tiene reportes queda `borrado=true` (se muestra "Mensaje eliminado"). Opción en el menú de mantener presionado.
+- País: `perfiles.pais` (código ISO 2 letras), lista en lib/paises.dart, banderita junto a edad/género en el perfil; `perfil_publico` devuelve `pais`.
+- Reinicio de contraseña del diario: 15 min (antes 24 h).
+- Notas de música 24 h (tabla notas_musica, RPC poner_nota/quitar_nota/notas_activas/admin_quitar_nota), barra en lib/notas.dart arriba de la lista de Privados.
+- "X se ha unido": trigger `avisar_nuevo` (after insert en perfiles) inserta mensaje con `sistema=true` en mensajes; la UI lo pinta como etiqueta centrada.
+- Estilos pastel claros (rosa, menta, lavacielo, durazno) con `Tema.claro`; ThemeData usa brightness según el tema.
+- Modo ligero (`modoLigero`, Ajustes): apaga fondos animados, marcos animados y animación de entrada de mensajes; los controladores se detienen.
+- RepaintBoundary por mensaje en la lista.
+- Requiere pegar todo.sql de nuevo (sección v11).

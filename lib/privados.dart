@@ -8,6 +8,7 @@ import 'estado.dart';
 import 'estilo.dart';
 import 'grupos.dart';
 import 'main.dart';
+import 'notas.dart';
 import 'perfil.dart';
 
 class ListaPrivados extends StatefulWidget {
@@ -114,12 +115,16 @@ class _ListaPrivadosState extends State<ListaPrivados>
       );
     }
     return RefreshIndicator(
-      onRefresh: cargar,
+      onRefresh: () async {
+        cambiosNotas.value++;
+        await cargar();
+      },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
+          BarraNotas(usuario: widget.usuario),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
             child: Row(children: [
               Text('Grupos', style: titulo(18)),
               const Spacer(),

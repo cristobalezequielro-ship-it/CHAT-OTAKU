@@ -95,10 +95,10 @@ class App extends StatelessWidget {
       title: 'Chat Otaku',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
+        brightness: actual.claro ? Brightness.light : Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
           seedColor: actual.acento,
-          brightness: Brightness.dark,
+          brightness: actual.claro ? Brightness.light : Brightness.dark,
           surface: Color.alphaBlend(actual.carta, actual.fondo),
           primary: actual.brillo,
         ),

@@ -97,7 +97,7 @@ class _DiarioState extends State<Diario> {
     return '${d(l.day)}/${d(l.month)} a las ${d(l.hour)}:${d(l.minute)}';
   }
 
-  /// La contraseña está cifrada y no se puede ver: se pide un reinicio de 24 h
+  /// La contraseña está cifrada y no se puede ver: se pide un reinicio de 15 min
   Future<void> olvide() async {
     DateTime? cuando;
     try {
@@ -131,7 +131,7 @@ class _DiarioState extends State<Diario> {
 
     if (cuando == null) {
       await aviso('¿Olvidaste tu contraseña?',
-          'Tu contraseña está cifrada y nadie puede verla, ni yo. Puedes pedir reiniciarla: tendrás que esperar 24 horas y luego crear una nueva. Tus notas NO se borran.',
+          'Tu contraseña está cifrada y nadie puede verla, ni yo. Puedes pedir reiniciarla: tendrás que esperar 15 minutos y luego crear una nueva. Tus notas NO se borran.',
           si: 'Pedir reinicio', alSi: () => hacer(() async {
         final r = await db.rpc('pedir_reinicio_diario');
         if (mounted && r != null) {

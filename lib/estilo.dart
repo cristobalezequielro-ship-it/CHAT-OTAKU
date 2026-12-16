@@ -11,7 +11,7 @@ import 'marcos.dart';
 class Tema {
   const Tema(this.id, this.nombre, this.detalle, this.fondo, this.carta,
       this.linea, this.texto, this.tenue, this.acento, this.brillo,
-      {this.degradado, this.lustre = false});
+      {this.degradado, this.lustre = false, this.claro = false});
   final String id, nombre, detalle;
   final Color fondo, carta, linea, texto, tenue, acento, brillo;
 
@@ -20,6 +20,9 @@ class Tema {
 
   /// Brillo de vidrio en la parte de arriba
   final bool lustre;
+
+  /// Estilo claro (pasteles)
+  final bool claro;
 }
 
 const temas = [
@@ -82,7 +85,33 @@ const temas = [
         Color(0xFF1E4F8F),
         Color(0xFF6B2F7E)
       ]),
+  Tema('rosa', 'Rosa pastel', 'dulce y claro', Color(0xFFFFF1F5),
+      Color(0xFFFFE0EA), Color(0xFFF3BFD0), Color(0xFF4A2F3B),
+      Color(0xFF9C7A89), Color(0xFFE88FAE), Color(0xFFC2457A),
+      claro: true),
+  Tema('menta', 'Menta', 'verde suave y fresco', Color(0xFFF0FBF6),
+      Color(0xFFDDF5EA), Color(0xFFB4E2CC), Color(0xFF23443A),
+      Color(0xFF6F9A8A), Color(0xFF5CC9A0), Color(0xFF1F9C75),
+      claro: true),
+  Tema('lavacielo', 'Cielo y lavanda', 'azul y lila pastel', Color(0xFFF4F3FF),
+      Color(0xFFE6E4FB), Color(0xFFC9C5F0), Color(0xFF2E2B52),
+      Color(0xFF7C79A8), Color(0xFF8E9BFF), Color(0xFF5B5FD6),
+      claro: true),
+  Tema('durazno', 'Durazno', 'naranja cremoso', Color(0xFFFFF6EE),
+      Color(0xFFFFE8D6), Color(0xFFF7CBA8), Color(0xFF4D3425),
+      Color(0xFFA3826B), Color(0xFFFFA77A), Color(0xFFD9602B),
+      claro: true),
 ];
+
+/// Modo ligero: sin animaciones, para que todo sea más fluido y gaste menos batería
+final modoLigero = ValueNotifier<bool>(false);
+
+void ponerLigero(bool si) {
+  modoLigero.value = si;
+  SharedPreferences.getInstance()
+      .then((p) => p.setBool('ligero', si), onError: (_) => false);
+  _repintar();
+}
 
 final temaActual = ValueNotifier<Tema>(temas.first);
 
@@ -150,6 +179,7 @@ Future<void> cargarTema() async {
     temaActual.value =
         temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
     estiloBurbuja.value = guardado.getString('burbuja_estilo') ?? 'limpia';
+    modoLigero.value = guardado.getBool('ligero') ?? false;
     fondoAppTipo.value = guardado.getString('fondo_app') ?? 'ninguna';
     fondoAppColor.value = guardado.getInt('fondo_app_color') ?? colorAuto;
   } catch (_) {}
@@ -453,7 +483,9 @@ class Fondo extends StatelessWidget {
       valueListenable: temaActual,
       child: child,
       builder: (context, actual, hijo) => AnimatedContainer(
-        duration: const Duration(milliseconds: 450),
+        duration: modoLigero.value
+            ? Duration.zero
+            : const Duration(milliseconds: 450),
         decoration: BoxDecoration(
           gradient: actual.degradado != null
               ? LinearGradient(
@@ -496,7 +528,8 @@ class Fondo extends StatelessWidget {
             : Stack(fit: StackFit.expand, children: [
                 ValueListenableBuilder<String>(
                   valueListenable: fondoAppTipo,
-                  builder: (context, tipo, _) => tipo == 'ninguna'
+                  builder: (context, tipo, _) => tipo == 'ninguna' ||
+                          modoLigero.value
                       ? const SizedBox.shrink()
                       : IgnorePointer(
                           child: Opacity(
