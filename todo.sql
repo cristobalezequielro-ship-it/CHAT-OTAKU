@@ -2268,3 +2268,176 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 6: estado en linea, silenciar, palomitas, grupos desde contactos, busqueda por nombre =====
+
+-- Palomitas: enviado, entregado y leido (visto solo si la persona tiene prendidas las confirmaciones)
+alter table public.privados
+  add column if not exists entregado boolean not null default false,
+  add column if not exists visto boolean not null default false;
+update public.privados set entregado = true, visto = true where leido and not entregado;
+alter table public.perfiles add column if not exists recibos boolean not null default true;
+grant insert (recibos), update (recibos) on public.perfiles to authenticated;
+
+create or replace function public.leer_privado(otro uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.privados set leido = true, entregado = true,
+    visto = visto or coalesce((select recibos from public.perfiles where id = auth.uid()), true)
+  where para = auth.uid() and de = otro and (not leido or not entregado);
+  update public.avisos set leido = true where para = auth.uid() and de = otro and tipo = 'privado' and not leido;
+$$;
+create or replace function public.entregar_privados() returns void
+language sql security definer set search_path = '' as $$
+  update public.privados set entregado = true where para = auth.uid() and not entregado;
+$$;
+revoke execute on function public.entregar_privados() from public;
+grant execute on function public.entregar_privados() to authenticated;
+
+-- Estado: en linea / desconectado / no molestar / durmiendo
+create table if not exists public.presencia (
+  usuario uuid primary key references auth.users on delete cascade,
+  visto timestamptz not null default now(),
+  modo text not null default 'auto' check (modo in ('auto', 'no_molestar', 'durmiendo', 'invisible'))
+);
+alter table public.presencia enable row level security;
+
+create or replace function public.latir() returns void
+language sql security definer set search_path = '' as $$
+  insert into public.presencia (usuario, visto) values (auth.uid(), now())
+  on conflict (usuario) do update set visto = now();
+$$;
+create or replace function public.poner_modo(m text) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.presencia (usuario, modo) values (auth.uid(), m)
+  on conflict (usuario) do update set modo = excluded.modo;
+$$;
+create or replace function public.mi_modo() returns text
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select modo from public.presencia where usuario = auth.uid()), 'auto');
+$$;
+create or replace function public.estados(ids uuid[])
+returns table (usuario uuid, estado text)
+language sql stable security definer set search_path = '' as $$
+  select i, case
+    when p.modo = 'no_molestar' then 'no_molestar'
+    when p.modo = 'durmiendo' then 'durmiendo'
+    when p.modo = 'auto' and p.visto > now() - interval '2 minutes' then 'online'
+    else 'offline' end
+  from unnest(ids[1:100]) i
+  left join public.presencia p on p.usuario = i
+  where not public.bloqueo_entre(auth.uid(), i);
+$$;
+do $$
+declare f text;
+begin
+  foreach f in array array['latir()', 'poner_modo(text)', 'mi_modo()', 'estados(uuid[])'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;
+
+-- Silenciar chats privados
+create table if not exists public.silenciados (
+  quien uuid not null default auth.uid() references auth.users on delete cascade,
+  otro uuid not null references auth.users on delete cascade,
+  primary key (quien, otro)
+);
+alter table public.silenciados enable row level security;
+drop policy if exists "mis silenciados" on public.silenciados;
+create policy "mis silenciados" on public.silenciados for all to authenticated
+  using (quien = (select auth.uid())) with check (quien = (select auth.uid()));
+grant select, delete on public.silenciados to authenticated;
+grant insert (otro) on public.silenciados to authenticated;
+
+create or replace function public.al_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.avisos where para = new.para and de = new.de and tipo = 'privado';
+  if public.quiere_aviso(new.para, 'privado')
+     and not exists (select 1 from public.silenciados where quien = new.para and otro = new.de)
+     and coalesce((select modo from public.presencia where usuario = new.para), 'auto') <> 'no_molestar' then
+    insert into public.avisos (para, de, tipo, nombre) values (new.para, new.de, 'privado', new.nombre);
+  end if;
+  return new;
+end $$;
+
+-- Buscar por nombre o por ID
+create or replace function public.buscar_personas(q text)
+returns table (id uuid, nombre text, foto text, color bigint, codigo text, estrellas integer)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, p.codigo, p.estrellas
+  from public.perfiles p
+  where p.id <> auth.uid() and not public.bloqueo_entre(auth.uid(), p.id)
+    and ((trim(q) ~ '^[0-9]{8}$' and p.codigo = trim(q))
+      or (char_length(trim(q)) >= 2 and p.nombre ilike
+          '%' || replace(replace(replace(trim(q), '\', '\\'), '%', '\%'), '_', '\_') || '%'))
+  order by (lower(p.nombre) = lower(trim(q))) desc, p.estrellas desc, p.nombre
+  limit 20;
+$$;
+revoke execute on function public.buscar_personas(text) from public;
+grant execute on function public.buscar_personas(text) to authenticated;
+
+-- Contactos para armar grupos: a quien sigues (estrella) y con quien ya hablas
+create or replace function public.contactos()
+returns table (id uuid, nombre text, foto text, color bigint, codigo text, estrella boolean)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.nombre, p.foto, p.color, p.codigo,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = p.id)
+  from public.perfiles p
+  where p.id <> auth.uid() and not public.bloqueo_entre(auth.uid(), p.id) and p.privados
+    and (public.grupo_edad(p.id) = 2) = (public.grupo_edad(auth.uid()) = 2)
+    and (exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = p.id)
+      or exists (select 1 from public.privados x
+                 where (x.de = auth.uid() and x.para = p.id) or (x.para = auth.uid() and x.de = p.id)))
+  order by 6 desc, p.nombre;
+$$;
+revoke execute on function public.contactos() from public;
+grant execute on function public.contactos() to authenticated;
+
+-- Grupos: agregar personas elegidas
+create or replace function public.grupo_meter(g bigint, u uuid, por uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare o public.perfiles;
+begin
+  select * into o from public.perfiles where id = u;
+  if not found then raise exception 'No existe esa persona'; end if;
+  if public.bloqueo_entre(por, o.id) then raise exception 'No puedes agregar a esta persona'; end if;
+  if not o.privados then raise exception 'Esta persona no recibe mensajes privados ni invitaciones'; end if;
+  if (public.grupo_edad(o.id) = 2) <> (public.grupo_edad(por) = 2) then
+    raise exception 'Los grupos no pueden mezclar mayores y menores de 18';
+  end if;
+  if exists (select 1 from public.grupo_miembros where grupo = g and usuario = o.id) then
+    raise exception 'Ya está en el grupo';
+  end if;
+  if (select count(*) from public.grupo_miembros where grupo = g) >= 30 then
+    raise exception 'El grupo ya tiene 30 personas';
+  end if;
+  insert into public.grupo_miembros (grupo, usuario) values (g, o.id);
+  return o.nombre;
+end $$;
+revoke execute on function public.grupo_meter(bigint, uuid, uuid) from public;
+
+create or replace function public.grupo_agregar_usuario(g bigint, u uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.es_admin_grupo(g) then raise exception 'Solo los admins pueden agregar gente'; end if;
+  return public.grupo_meter(g, u, auth.uid());
+end $$;
+revoke execute on function public.grupo_agregar_usuario(bigint, uuid) from public;
+grant execute on function public.grupo_agregar_usuario(bigint, uuid) to authenticated;
+
+create or replace function public.crear_grupo_con(n text, m uuid[]) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare g bigint; x uuid;
+begin
+  g := public.crear_grupo(n, '');
+  foreach x in array coalesce(m[1:29], '{}'::uuid[]) loop
+    begin
+      perform public.grupo_meter(g, x, auth.uid());
+    exception when others then null;
+    end;
+  end loop;
+  return g;
+end $$;
+revoke execute on function public.crear_grupo_con(text, uuid[]) from public;
+grant execute on function public.crear_grupo_con(text, uuid[]) to authenticated;

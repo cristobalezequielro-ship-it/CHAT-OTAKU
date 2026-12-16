@@ -5,41 +5,27 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'buscar.dart';
 import 'conversacion.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'perfil.dart';
 import 'recortar.dart';
 
-/// Pide un nombre y crea el grupo. Devuelve el id o null
+/// Elige nombre y personas, crea el grupo. Devuelve sus datos o null
 Future<Map<String, dynamic>?> crearGrupo(BuildContext context) async {
-  final nombre = TextEditingController();
-  final aceptar = await showDialog<bool>(
-    context: context,
-    builder: (dialogo) => AlertDialog(
-      title: const Text('Nuevo grupo'),
-      content: TextField(
-        controller: nombre,
-        autofocus: true,
-        maxLength: 30,
-        decoration: const InputDecoration(labelText: 'Nombre del grupo'),
-      ),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogo, false),
-            child: const Text('Cancelar')),
-        TextButton(
-            onPressed: () => Navigator.pop(dialogo, true),
-            child: const Text('Crear')),
-      ],
-    ),
-  );
-  final texto = nombre.text.trim();
-  nombre.dispose();
-  if (aceptar != true || texto.isEmpty) return null;
+  final r = await abrir<Map<String, dynamic>>(
+      context,
+      const ElegirPersonas(
+          titulo: 'Nuevo grupo', boton: 'Crear grupo', pedirNombre: true));
+  if (r == null || !context.mounted) return null;
   try {
-    final id = await db.rpc('crear_grupo', params: {'n': texto}) as num;
-    return {'id': id.toInt(), 'nombre': texto, 'foto': null};
+    final nombre = r['nombre'] as String;
+    final id = await db.rpc('crear_grupo_con', params: {
+      'n': nombre,
+      'm': r['ids'],
+    }) as num;
+    return {'id': id.toInt(), 'nombre': nombre, 'foto': null};
   } catch (e) {
     if (context.mounted) avisar(context, textoError(e));
     return null;
@@ -301,13 +287,26 @@ class _InfoGrupoState extends State<InfoGrupo> {
   }
 
   Future<void> agregar() async {
-    final c = await preguntar('Agregar por ID', 'ID de 8 números',
-        largo: 8, numero: true);
-    if (c == null || c.isEmpty) return;
+    final r = await abrir<Map<String, dynamic>>(context,
+        const ElegirPersonas(titulo: 'Agregar al grupo', boton: 'Agregar'));
+    final ids = (r?['ids'] as List?)?.cast<String>() ?? [];
+    if (ids.isEmpty) return;
     await accion(() async {
-      final nombre = await db
-          .rpc('grupo_agregar', params: {'g': widget.id, 'c': c}) as String;
-      if (mounted) avisar(context, '$nombre entró al grupo');
+      var bien = 0;
+      String? error;
+      for (final u in ids) {
+        try {
+          await db.rpc('grupo_agregar_usuario',
+              params: {'g': widget.id, 'u': u});
+          bien++;
+        } catch (e) {
+          error = textoError(e);
+        }
+      }
+      if (mounted) {
+        avisar(context,
+            error == null ? 'Agregaste $bien' : '$bien agregados. $error');
+      }
     });
   }
 

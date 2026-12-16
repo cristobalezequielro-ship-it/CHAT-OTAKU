@@ -178,15 +178,26 @@ class Principal extends StatefulWidget {
   State<Principal> createState() => _PrincipalState();
 }
 
-class _PrincipalState extends State<Principal> {
+class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   int pestana = 0;
   final refrescarPerfil = ValueNotifier<int>(0);
   StreamSubscription<List<Map<String, dynamic>>>? avisos;
   Timer? relojAdmin;
+  Timer? latido;
+  StreamSubscription<List<Map<String, dynamic>>>? entregas;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    latir();
+    latido = Timer.periodic(const Duration(seconds: 45), (_) => latir());
+    entregas = db
+        .from('privados')
+        .stream(primaryKey: ['id'])
+        .order('id', ascending: false)
+        .limit(1)
+        .listen((_) => entregar(), onError: (_) {});
     revisarAdmin();
     relojAdmin =
         Timer.periodic(const Duration(seconds: 60), (_) => revisarAdmin());
@@ -203,8 +214,29 @@ class _PrincipalState extends State<Principal> {
     }, onError: (_) {});
   }
 
+  /// Avisa que sigues en la app y que los mensajes ya te llegaron
+  void latir() {
+    db.rpc('latir').then((_) {}, onError: (_) {});
+    entregar();
+  }
+
+  void entregar() {
+    db.rpc('entregar_privados').then((_) {}, onError: (_) {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado == AppLifecycleState.resumed) {
+      latir();
+      revisarAdmin();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    latido?.cancel();
+    entregas?.cancel();
     avisos?.cancel();
     relojAdmin?.cancel();
     esAdmin.value = false;

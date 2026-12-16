@@ -3,7 +3,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'apoyo.dart';
 import 'avisos.dart';
+import 'buscar.dart';
 import 'conversacion.dart';
+import 'estado.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'privados.dart';
@@ -95,6 +97,15 @@ class _ChatState extends State<Chat> {
             onTap: () {
               Navigator.pop(hoja);
               abrir<void>(context, const ElegirEstilo());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.circle, color: Color(0xFF4CE07A)),
+            title: const Text('Mi estado'),
+            subtitle: const Text('En línea, no molestar, durmiendo...'),
+            onTap: () {
+              Navigator.pop(hoja);
+              elegirMiEstado(context);
             },
           ),
           const ListTile(title: Text('Color de tus mensajes')),
@@ -196,6 +207,12 @@ class _ChatState extends State<Chat> {
         pagina == 0 ? 'Chat general' : 'Privados',
         logo: const LogoTribal(lado: 40),
         acciones: [
+          IconButton(
+            tooltip: 'Buscar personas',
+            onPressed: () => abrir<void>(
+                context, BuscarPersonas(usuario: widget.usuario)),
+            icon: const Icon(Icons.search),
+          ),
           IconButton(
             tooltip: 'Ajustes',
             onPressed: ajustes,

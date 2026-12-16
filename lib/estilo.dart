@@ -384,14 +384,27 @@ class Fondo extends StatelessWidget {
 
 /// Barra de arriba con título y línea tribal
 AppBar barra(String texto,
-    {List<Widget> acciones = const [], Widget? logo, PreferredSizeWidget? abajo}) {
+    {List<Widget> acciones = const [],
+    Widget? logo,
+    Widget? subtitulo,
+    PreferredSizeWidget? abajo}) {
   return AppBar(
     backgroundColor: Colors.transparent,
     titleSpacing: logo == null ? null : 12,
     title: Row(children: [
       if (logo != null) ...[logo, const SizedBox(width: 8)],
       Flexible(
-          child: Text(texto, style: titulo(), overflow: TextOverflow.ellipsis)),
+        child: subtitulo == null
+            ? Text(texto, style: titulo(), overflow: TextOverflow.ellipsis)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(texto, style: titulo(), overflow: TextOverflow.ellipsis),
+                  subtitulo,
+                ],
+              ),
+      ),
     ]),
     actions: acciones,
     bottom: abajo ??

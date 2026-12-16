@@ -449,7 +449,20 @@ class _ConversacionState extends State<Conversacion>
                     style:
                         TextStyle(color: tapado ? gris : plata, fontSize: 15),
                   ),
-                Text(hora, style: TextStyle(color: gris, fontSize: 10)),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(hora, style: TextStyle(color: gris, fontSize: 10)),
+                  if (privado && mio && !tapado) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                        m['entregado'] == true || m['visto'] == true
+                            ? Icons.done_all
+                            : Icons.done,
+                        size: 14,
+                        color: m['visto'] == true
+                            ? Colors.lightBlueAccent
+                            : gris),
+                  ],
+                ]),
               ],
             ),
           ),

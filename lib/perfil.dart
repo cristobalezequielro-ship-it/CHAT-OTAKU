@@ -8,6 +8,8 @@ import 'adornos.dart';
 import 'admin.dart';
 import 'apoyo.dart';
 import 'archivos.dart';
+import 'buscar.dart';
+import 'estado.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'grupos.dart';
@@ -155,43 +157,7 @@ class _VerPerfilState extends State<VerPerfil> {
   }
 
   Future<void> buscarPorId() async {
-    final campo = TextEditingController();
-    final c = await showDialog<String>(
-      context: context,
-      builder: (dialogo) => AlertDialog(
-        title: const Text('Buscar por ID'),
-        content: TextField(
-          controller: campo,
-          autofocus: true,
-          maxLength: 8,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'ID de 8 números'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogo),
-              child: const Text('Cancelar')),
-          TextButton(
-              onPressed: () => Navigator.pop(dialogo, campo.text.trim()),
-              child: const Text('Buscar')),
-        ],
-      ),
-    );
-    campo.dispose();
-    if (c == null || c.isEmpty || !mounted) return;
-    try {
-      final filas = await db.rpc('buscar_codigo', params: {'c': c}) as List;
-      if (!mounted) return;
-      if (filas.isEmpty) {
-        avisar(context, 'No encontré a nadie con ese ID');
-        return;
-      }
-      final f = filas.first as Map;
-      await abrir<void>(
-          context, VerPerfil(id: f['id'] as String, usuario: widget.usuario));
-    } catch (e) {
-      if (mounted) avisar(context, textoError(e));
-    }
+    await abrir<void>(context, BuscarPersonas(usuario: widget.usuario));
   }
 
   Widget contenido() {
@@ -274,6 +240,7 @@ class _VerPerfilState extends State<VerPerfil> {
                         if (genero != 'Prefiero no decir') genero,
                       ].join(' · '),
                       style: const TextStyle(color: Colors.white70)),
+                  EstadoVivo(widget.id, claro: true),
                   if (codigo != null)
                     GestureDetector(
                       onTap: () => copiarId(context, codigo),
@@ -389,7 +356,7 @@ class _VerPerfilState extends State<VerPerfil> {
           ),
         if (mio)
           IconButton(
-            tooltip: 'Buscar por ID',
+            tooltip: 'Buscar personas',
             onPressed: buscarPorId,
             icon: const Icon(Icons.person_search),
           ),
@@ -563,6 +530,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String animacion = 'ninguna';
   int tono = colorAuto;
   bool comentarios = true;
+  bool recibos = true;
   bool nuevo = true;
   bool privados = true;
   bool cargando = true;
@@ -608,6 +576,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         animacion = fila['animacion'] as String? ?? 'ninguna';
         tono = (fila['color_animacion'] as num?)?.toInt() ?? colorAuto;
         comentarios = fila['comentarios'] as bool? ?? true;
+        recibos = fila['recibos'] as bool? ?? true;
       }
     } catch (e) {
       fallo = true;
@@ -642,6 +611,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'animacion': animacion,
         'color_animacion': tono,
         'comentarios': comentarios,
+        'recibos': recibos,
       };
       if (nuevo) {
         await db.from('perfiles').insert({
@@ -772,6 +742,13 @@ class _EditarPerfilState extends State<EditarPerfil> {
         title: const Text('Permitir mensajes privados'),
         value: privados,
         onChanged: (v) => setState(() => privados = v),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Confirmación de lectura'),
+        subtitle: const Text('Si la apagas, no se ve cuando lees un mensaje'),
+        value: recibos,
+        onChanged: (v) => setState(() => recibos = v),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,

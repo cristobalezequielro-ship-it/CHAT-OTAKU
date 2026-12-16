@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'conversacion.dart';
+import 'estado.dart';
 import 'estilo.dart';
 import 'grupos.dart';
 import 'main.dart';
@@ -22,6 +23,8 @@ class _ListaPrivadosState extends State<ListaPrivados>
   StreamSubscription<List<Map<String, dynamic>>>? cambios;
   List<Map<String, dynamic>>? chats;
   List<Map<String, dynamic>> grupos = [];
+  Map<String, String> estados = {};
+  Set<String> silenciados = {};
   StreamSubscription<List<Map<String, dynamic>>>? cambiosGrupos;
   bool fallo = false;
 
@@ -59,7 +62,12 @@ class _ListaPrivadosState extends State<ListaPrivados>
     try {
       final filas = await db.rpc('mis_privados') as List;
       final deGrupos = await db.rpc('mis_grupos') as List;
+      final mudos = await db.from('silenciados').select('otro');
+      final quienes = [for (final f in filas) (f as Map)['otro'] as String];
+      final losEstados = await cargarEstados(quienes);
       if (!mounted) return;
+      silenciados = {for (final f in mudos) f['otro'] as String};
+      estados = losEstados;
       setState(() {
         grupos = [
           for (final f in deGrupos) Map<String, dynamic>.from(f as Map)
@@ -192,7 +200,14 @@ class _ListaPrivadosState extends State<ListaPrivados>
     final color = colorDe(c['color'] as num);
     return ListTile(
       onTap: () => entrar(c),
-      leading: Avatar(ruta: c['foto'] as String?, color: color, radio: 22),
+      leading: Stack(clipBehavior: Clip.none, children: [
+        Avatar(ruta: c['foto'] as String?, color: color, radio: 22),
+        Positioned(
+          right: -4,
+          bottom: -4,
+          child: PuntoEstado(estados[c['otro']] ?? 'offline', lado: 10),
+        ),
+      ]),
       title: Text(c['nombre'] as String,
           style: TextStyle(color: color, fontWeight: FontWeight.bold)),
       subtitle: Text(c['ultimo'] as String,
@@ -206,8 +221,14 @@ class _ListaPrivadosState extends State<ListaPrivados>
           Text(cuando(c['creado'] as String),
               style: TextStyle(color: gris, fontSize: 11)),
           Row(mainAxisSize: MainAxisSize.min, children: [
+            if (silenciados.contains(c['otro']))
+              Icon(Icons.notifications_off, size: 14, color: gris),
             if (racha > 0) Text('🔥 $racha '),
-            if (sin > 0) Badge(label: Text('$sin')),
+            if (sin > 0)
+              Badge(
+                  label: Text('$sin'),
+                  backgroundColor:
+                      silenciados.contains(c['otro']) ? gris : null),
           ]),
         ],
       ),
@@ -215,7 +236,7 @@ class _ListaPrivadosState extends State<ListaPrivados>
   }
 }
 
-class ChatPrivado extends StatelessWidget {
+class ChatPrivado extends StatefulWidget {
   const ChatPrivado(
       {super.key,
       required this.usuario,
@@ -228,19 +249,67 @@ class ChatPrivado extends StatelessWidget {
   final String? foto;
 
   @override
+  State<ChatPrivado> createState() => _ChatPrivadoState();
+}
+
+class _ChatPrivadoState extends State<ChatPrivado> {
+  bool silenciado = false;
+
+  @override
+  void initState() {
+    super.initState();
+    cargar();
+  }
+
+  Future<void> cargar() async {
+    try {
+      final filas = await db
+          .from('silenciados')
+          .select('otro')
+          .eq('otro', widget.otro);
+      if (mounted) setState(() => silenciado = filas.isNotEmpty);
+    } catch (_) {}
+  }
+
+  Future<void> alternar() async {
+    try {
+      if (silenciado) {
+        await db.from('silenciados').delete().eq('otro', widget.otro);
+      } else {
+        await db.from('silenciados').insert({'otro': widget.otro});
+      }
+      if (!mounted) return;
+      setState(() => silenciado = !silenciado);
+      avisar(context,
+          silenciado ? 'Chat silenciado' : 'Ya no está silenciado');
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: barra(nombre,
-          logo: Avatar(ruta: foto, color: morado, radio: 16),
+      appBar: barra(widget.nombre,
+          logo: Avatar(ruta: widget.foto, color: morado, radio: 16),
+          subtitulo: EstadoVivo(widget.otro),
           acciones: [
-        IconButton(
-          tooltip: 'Ver perfil',
-          onPressed: () => abrir<void>(
-              context, VerPerfil(id: otro, usuario: usuario)),
-          icon: const Icon(Icons.person),
-        ),
-      ]),
-      body: SafeArea(child: Conversacion(usuario: usuario, otro: otro)),
+            IconButton(
+              tooltip: silenciado ? 'Quitar silencio' : 'Silenciar chat',
+              onPressed: alternar,
+              icon: Icon(silenciado
+                  ? Icons.notifications_off
+                  : Icons.notifications_active_outlined),
+            ),
+            IconButton(
+              tooltip: 'Ver perfil',
+              onPressed: () => abrir<void>(
+                  context, VerPerfil(id: widget.otro, usuario: widget.usuario)),
+              icon: const Icon(Icons.person),
+            ),
+          ]),
+      body: SafeArea(
+          child: Conversacion(usuario: widget.usuario, otro: widget.otro)),
     );
   }
 }
