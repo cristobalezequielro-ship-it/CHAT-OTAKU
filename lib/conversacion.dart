@@ -45,6 +45,7 @@ class _ConversacionState extends State<Conversacion>
   final bloqueados = <String>{};
   late Stream<List<Map<String, dynamic>>> mensajes;
   Map<String, dynamic>? respondiendo;
+  int desde = 0; // mensajes anteriores a esto están eliminados (chat privado)
   bool enviando = false;
   bool conStickers = false;
   int ultimoLeido = 0;
@@ -66,6 +67,7 @@ class _ConversacionState extends State<Conversacion>
   void initState() {
     super.initState();
     conectar();
+    cargarDesde();
     cambiosBloqueo.addListener(recargar);
     cargarBloqueos();
     foco.addListener(() {
@@ -106,6 +108,19 @@ class _ConversacionState extends State<Conversacion>
           .order('id', ascending: false)
           .limit(100);
     }
+  }
+
+  Future<void> cargarDesde() async {
+    if (!privado) return;
+    try {
+      final f = await db
+          .from('chats_borrados')
+          .select('hasta')
+          .eq('otro', widget.otro!);
+      if (f.isNotEmpty && mounted) {
+        setState(() => desde = (f.first['hasta'] as num).toInt());
+      }
+    } catch (_) {}
   }
 
   Future<void> recargar() async {
@@ -395,6 +410,27 @@ class _ConversacionState extends State<Conversacion>
                 responder(m);
               },
             ),
+          if (!mio &&
+              !sistema &&
+              m['borrado'] != true &&
+              (m['sticker'] as String?)?.startsWith('c:') == true)
+            ListTile(
+              leading: const Icon(Icons.bookmark_add_outlined),
+              title: const Text('Guardar sticker'),
+              onTap: () async {
+                Navigator.pop(hoja);
+                try {
+                  await db.rpc('guardar_sticker', params: {
+                    'r': (m['sticker'] as String).substring(2)
+                  });
+                  if (mounted) {
+                    avisar(context, 'Guardado en tus stickers');
+                  }
+                } catch (e) {
+                  if (mounted) avisar(context, textoError(e));
+                }
+              },
+            ),
           if (puedeBorrar)
             ListTile(
               leading: const Icon(Icons.delete_outline),
@@ -523,14 +559,11 @@ class _ConversacionState extends State<Conversacion>
                 else if (sticker != null)
                   StickerImagen(sticker, lado: 120)
                 else
-                  Text(
+                  TextoLargo(
                     tapado
                         ? 'Mensaje oculto en revisión'
                         : m['texto'] as String,
-                    maxLines: 8,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(color: tapado ? gris : plata, fontSize: 15),
+                    TextStyle(color: tapado ? gris : plata, fontSize: 15),
                   ),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(hora, style: TextStyle(color: gris, fontSize: 10)),
@@ -609,7 +642,9 @@ class _ConversacionState extends State<Conversacion>
           return const Center(child: CircularProgressIndicator());
         }
         final filas = estado.data!
-            .where((m) => !bloqueados.contains(autorDe(m)))
+            .where((m) =>
+                !bloqueados.contains(autorDe(m)) &&
+                (m['id'] as num).toInt() > desde)
             .toList();
         if (privado && filas.isNotEmpty) {
           final nuevo = (filas.first['id'] as num).toInt();
@@ -718,10 +753,10 @@ class _ConversacionState extends State<Conversacion>
               child: TextField(
                 controller: texto,
                 focusNode: foco,
-                maxLength: 300,
-                inputFormatters: [LimiteRenglones()],
+                maxLength: privado ? 2000 : 300,
+                inputFormatters: [LimiteRenglones(privado ? 39 : 5)],
                 minLines: 1,
-                maxLines: 4,
+                maxLines: privado ? 6 : 4,
                 decoration: InputDecoration(
                   hintText: 'Mensaje',
                   counterText: '',
@@ -812,10 +847,13 @@ class _DeslizableState extends State<Deslizable> {
 }
 
 class LimiteRenglones extends TextInputFormatter {
+  LimiteRenglones([this.saltos = 5]);
+  final int saltos;
+
   @override
   TextEditingValue formatEditUpdate(
           TextEditingValue oldValue, TextEditingValue newValue) =>
-      '\n'.allMatches(newValue.text).length > 5 ? oldValue : newValue;
+      '\n'.allMatches(newValue.text).length > saltos ? oldValue : newValue;
 }
 
 /// Mensajes que ya hicieron su animación de entrada (para que no se repita)
@@ -994,5 +1032,56 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
         ]),
       ),
     );
+  }
+}
+
+/// Texto que se corta a 8 renglones, con "Ver más" para leerlo completo
+class TextoLargo extends StatefulWidget {
+  const TextoLargo(this.texto, this.estilo, {super.key});
+  final String texto;
+  final TextStyle estilo;
+
+  @override
+  State<TextoLargo> createState() => _TextoLargoState();
+}
+
+class _TextoLargoState extends State<TextoLargo> {
+  bool abierto = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, caja) {
+      final medida = TextPainter(
+        text: TextSpan(text: widget.texto, style: widget.estilo),
+        textDirection: TextDirection.ltr,
+        maxLines: 8,
+      )..layout(maxWidth: caja.maxWidth);
+      final largo = medida.didExceedMaxLines;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(widget.texto,
+              maxLines: abierto || !largo ? null : 8,
+              overflow: abierto || !largo
+                  ? TextOverflow.visible
+                  : TextOverflow.fade,
+              style: widget.estilo),
+          if (largo)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => abierto = !abierto),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(abierto ? 'Ver menos' : 'Ver más',
+                    style: TextStyle(
+                        color: tema.acento,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ),
+        ],
+      );
+    });
   }
 }

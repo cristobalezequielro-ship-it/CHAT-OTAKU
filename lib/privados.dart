@@ -7,8 +7,8 @@ import 'conversacion.dart';
 import 'estado.dart';
 import 'estilo.dart';
 import 'grupos.dart';
+import 'aviso_pv.dart';
 import 'main.dart';
-import 'notas.dart';
 import 'perfil.dart';
 
 class ListaPrivados extends StatefulWidget {
@@ -115,14 +115,10 @@ class _ListaPrivadosState extends State<ListaPrivados>
       );
     }
     return RefreshIndicator(
-      onRefresh: () async {
-        cambiosNotas.value++;
-        await cargar();
-      },
+      onRefresh: cargar,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          BarraNotas(usuario: widget.usuario),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
             child: Row(children: [
@@ -199,12 +195,53 @@ class _ListaPrivadosState extends State<ListaPrivados>
     );
   }
 
+  Future<void> opcionesChat(Map<String, dynamic> c) async {
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (hoja) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('Eliminar chat'),
+            subtitle: const Text('Solo para ti; la otra persona lo conserva'),
+            onTap: () => Navigator.pop(hoja, 'borrar'),
+          ),
+        ]),
+      ),
+    );
+    if (accion != 'borrar' || !mounted) return;
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text('¿Eliminar el chat con ${c['nombre']}?'),
+        content: const Text(
+            'Se borran los mensajes de tu lista. La otra persona no pierde nada.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Eliminar')),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+    try {
+      await db.rpc('borrar_chat', params: {'con': c['otro']});
+      await cargar();
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   Widget filaPrivado(Map<String, dynamic> c) {
     final sin = (c['sin_leer'] as num).toInt();
     final racha = (c['racha'] as num).toInt();
     final color = colorDe(c['color'] as num);
     return ListTile(
       onTap: () => entrar(c),
+      onLongPress: () => opcionesChat(c),
       leading: Stack(clipBehavior: Clip.none, children: [
         Avatar(ruta: c['foto'] as String?, color: color, radio: 22),
         Positioned(
@@ -263,7 +300,14 @@ class _ChatPrivadoState extends State<ChatPrivado> {
   @override
   void initState() {
     super.initState();
+    chatAbierto.value = widget.otro;
     cargar();
+  }
+
+  @override
+  void dispose() {
+    if (chatAbierto.value == widget.otro) chatAbierto.value = null;
+    super.dispose();
   }
 
   Future<void> cargar() async {

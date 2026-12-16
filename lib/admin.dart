@@ -20,7 +20,7 @@ class PanelAdmin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: barra('Admin',
             abajo: TabBar(
@@ -32,6 +32,7 @@ class PanelAdmin extends StatelessWidget {
                 Tab(text: 'Alertas'),
                 Tab(text: 'Reportes'),
                 Tab(text: 'Suspendidos'),
+                Tab(text: 'Sugerencias'),
               ],
             )),
         body: const TabBarView(children: [
@@ -39,6 +40,7 @@ class PanelAdmin extends StatelessWidget {
           _Alertas(),
           _Reportes(),
           _Suspendidos(),
+          _Sugerencias(),
         ]),
       ),
     );
@@ -373,6 +375,61 @@ class _SuspendidosState extends State<_Suspendidos> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Sugerencias extends StatelessWidget {
+  const _Sugerencias();
+
+  @override
+  Widget build(BuildContext context) {
+    return _Lista(
+      rpc: 'admin_sugerencias',
+      vacio: 'Todavía no hay sugerencias ni bugs',
+      fila: (context, f, recargar) {
+        final bug = f['tipo'] == 'bug';
+        final estado = f['estado'] as String;
+        return Card(
+          color: tema.carta,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(bug ? Icons.bug_report : Icons.lightbulb,
+                    size: 18, color: bug ? Colors.redAccent : morado),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                      '${f['nombre'] ?? 'Alguien'} · ID ${f['codigo'] ?? '?'} · v${f['version']}',
+                      style: TextStyle(color: gris, fontSize: 12)),
+                ),
+                Text(estado, style: TextStyle(color: gris, fontSize: 12)),
+              ]),
+              const SizedBox(height: 6),
+              Text(f['texto'] as String),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                if (estado == 'nueva')
+                  TextButton(
+                      onPressed: () async {
+                        await db.rpc('admin_sugerencia_estado',
+                            params: {'i': f['id'], 'e': 'vista'});
+                        await recargar();
+                      },
+                      child: const Text('Vista')),
+                if (estado != 'resuelta')
+                  TextButton(
+                      onPressed: () async {
+                        await db.rpc('admin_sugerencia_estado',
+                            params: {'i': f['id'], 'e': 'resuelta'});
+                        await recargar();
+                      },
+                      child: const Text('Resuelta')),
+              ]),
+            ]),
+          ),
+        );
+      },
     );
   }
 }

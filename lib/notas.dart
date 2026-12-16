@@ -1,273 +1,496 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
 
 import 'estilo.dart';
 import 'main.dart';
-import 'musica.dart';
-import 'perfil.dart';
 
-/// Pide recargar las notas (por ejemplo al jalar la lista hacia abajo)
-final cambiosNotas = ValueNotifier<int>(0);
-
-/// Notas de música de 24 horas, una por persona, como en Instagram
-class BarraNotas extends StatefulWidget {
-  const BarraNotas({super.key, required this.usuario});
-  final User usuario;
-
-  @override
-  State<BarraNotas> createState() => _BarraNotasState();
+/// Una canción encontrada en el buscador de música
+class Cancion {
+  const Cancion(this.titulo, this.artista, this.portada, this.preview, this.enlace);
+  final String titulo, artista;
+  final String? portada, preview, enlace;
 }
 
-class _BarraNotasState extends State<BarraNotas> {
-  List<Map<String, dynamic>> notas = [];
-  Timer? reloj;
+/// Busca canciones (sin pegar enlaces) en el catálogo público de Apple Music
+Future<List<Cancion>> buscarCanciones(String texto) async {
+  final cliente = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final direccion = Uri.https('itunes.apple.com', '/search', {
+      'term': texto,
+      'media': 'music',
+      'entity': 'song',
+      'limit': '25',
+      'country': 'MX',
+    });
+    final pedido = await cliente.getUrl(direccion);
+    final respuesta = await pedido.close().timeout(const Duration(seconds: 10));
+    if (respuesta.statusCode != 200) throw 'Sin respuesta (${respuesta.statusCode})';
+    final json = jsonDecode(await utf8.decodeStream(respuesta)) as Map;
+    final lista = (json['results'] as List?) ?? [];
+    final salida = <Cancion>[];
+    for (final r in lista) {
+      final m = r as Map;
+      final preview = m['previewUrl'] as String?;
+      if (preview == null || m['trackName'] == null) continue;
+      salida.add(Cancion(
+        m['trackName'] as String,
+        (m['artistName'] as String?) ?? '',
+        (m['artworkUrl100'] as String?)?.replaceAll('100x100', '300x300'),
+        preview,
+        m['trackViewUrl'] as String?,
+      ));
+    }
+    return salida;
+  } finally {
+    cliente.close();
+  }
+}
+
+/// Abre el buscador para elegir la canción de tu nota. Devuelve true si publicó.
+Future<bool> elegirNota(BuildContext context) async {
+  final r = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: tema.fondo,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => const _BuscadorCanciones(),
+  );
+  return r == true;
+}
+
+class _BuscadorCanciones extends StatefulWidget {
+  const _BuscadorCanciones();
+
+  @override
+  State<_BuscadorCanciones> createState() => _BuscadorCancionesState();
+}
+
+class _BuscadorCancionesState extends State<_BuscadorCanciones> {
+  final busqueda = TextEditingController();
+  final texto = TextEditingController();
+  Timer? espera;
+  List<Cancion> resultados = [];
+  Cancion? elegida;
+  bool buscando = false;
+  bool publicando = false;
+  String? error;
+
+  static const sugerencias = [
+    'Anime openings',
+    'Reggaeton',
+    'Phonk',
+    'Rock en español',
+    'Pop',
+    'Lo-fi',
+  ];
+
+  @override
+  void dispose() {
+    espera?.cancel();
+    busqueda.dispose();
+    texto.dispose();
+    super.dispose();
+  }
+
+  void escribio(String v) {
+    espera?.cancel();
+    if (v.trim().length < 2) {
+      setState(() => resultados = []);
+      return;
+    }
+    espera = Timer(const Duration(milliseconds: 500), () => buscar(v.trim()));
+  }
+
+  Future<void> buscar(String v) async {
+    setState(() {
+      buscando = true;
+      error = null;
+    });
+    try {
+      final r = await buscarCanciones(v);
+      if (mounted) setState(() => resultados = r);
+    } catch (e) {
+      if (mounted) setState(() => error = 'No se pudo buscar. Revisa tu internet');
+    }
+    if (mounted) setState(() => buscando = false);
+  }
+
+  Future<void> publicar() async {
+    final c = elegida;
+    if (c == null || publicando) return;
+    setState(() => publicando = true);
+    try {
+      await db.rpc('poner_nota', params: {
+        't': texto.text.trim(),
+        'ti': c.titulo,
+        'ar': c.artista,
+        'po': c.portada ?? '',
+        'pr': c.preview ?? '',
+        'en': c.enlace ?? '',
+      });
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        avisar(context, textoError(e));
+        setState(() => publicando = false);
+      }
+    }
+  }
+
+  Widget portada(String? url, double lado) => ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: url == null
+            ? Container(
+                width: lado,
+                height: lado,
+                color: tema.carta,
+                child: const Icon(Icons.music_note))
+            : Image.network(url,
+                width: lado,
+                height: lado,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                    width: lado,
+                    height: lado,
+                    color: tema.carta,
+                    child: const Icon(Icons.music_note))),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final alto = MediaQuery.of(context).size.height * 0.85;
+    final teclado = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: teclado),
+      child: SizedBox(
+        height: alto - teclado > 260 ? alto - teclado : 260,
+        child: elegida != null ? paso2() : paso1(),
+      ),
+    );
+  }
+
+  Widget paso1() {
+    return Column(children: [
+      const SizedBox(height: 10),
+      Container(
+          width: 44,
+          height: 4,
+          decoration: BoxDecoration(
+              color: tema.linea, borderRadius: BorderRadius.circular(2))),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: TextField(
+          controller: busqueda,
+          autofocus: false,
+          onChanged: escribio,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (v) => buscar(v.trim()),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Busca una canción o artista',
+            filled: true,
+            fillColor: tema.carta,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none),
+          ),
+        ),
+      ),
+      SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            for (final s in sugerencias)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: ActionChip(
+                  label: Text(s),
+                  onPressed: () {
+                    busqueda.text = s;
+                    buscar(s);
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      Expanded(
+        child: buscando
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+                ? Center(child: Text(error!, style: TextStyle(color: gris)))
+                : resultados.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                              'Busca la canción que quieres poner en tu nota. Se escucha un fragmento de 30 segundos.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: gris)),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: resultados.length,
+                        itemBuilder: (_, i) {
+                          final c = resultados[i];
+                          return ListTile(
+                            leading: portada(c.portada, 48),
+                            title: Text(c.titulo,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(c.artista,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onTap: () => setState(() => elegida = c),
+                          );
+                        },
+                      ),
+      ),
+    ]);
+  }
+
+  Widget paso2() {
+    final c = elegida!;
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(children: [
+        const SizedBox(height: 6),
+        portada(c.portada, 140),
+        const SizedBox(height: 12),
+        Text(c.titulo,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Text(c.artista, style: TextStyle(color: gris)),
+        const SizedBox(height: 16),
+        TextField(
+          controller: texto,
+          maxLength: 40,
+          textAlign: TextAlign.center,
+          decoration: InputDecoration(
+            hintText: 'Escribe algo (opcional)',
+            filled: true,
+            fillColor: tema.carta,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none),
+          ),
+        ),
+        Text('Tu nota dura 24 horas', style: TextStyle(color: gris, fontSize: 12)),
+        const Spacer(),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton(
+                onPressed: publicando ? null : () => setState(() => elegida = null),
+                child: const Text('Cambiar canción')),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+                onPressed: publicando ? null : publicar,
+                child: Text(publicando ? 'Publicando...' : 'Publicar')),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Nota de música pequeña sobre la foto del perfil (como las notas de Instagram)
+class NotaPerfil extends StatefulWidget {
+  const NotaPerfil({super.key, required this.id, required this.mio});
+  final String id;
+  final bool mio;
+
+  @override
+  State<NotaPerfil> createState() => _NotaPerfilState();
+}
+
+class _NotaPerfilState extends State<NotaPerfil> {
+  Map<String, dynamic>? nota;
+  VideoPlayerController? audio;
+  bool sonando = false;
 
   @override
   void initState() {
     super.initState();
-    cambiosNotas.addListener(cargar);
     cargar();
-    reloj = Timer.periodic(const Duration(minutes: 2), (_) => cargar());
   }
 
   @override
   void dispose() {
-    reloj?.cancel();
-    cambiosNotas.removeListener(cargar);
+    audio?.dispose();
     super.dispose();
   }
 
   Future<void> cargar() async {
     try {
-      final r = await db.rpc('notas_activas') as List;
+      final r = await db.rpc('nota_de', params: {'u': widget.id}) as List;
       if (mounted) {
-        setState(() => notas = r.cast<Map<String, dynamic>>());
+        setState(() =>
+            nota = r.isEmpty ? null : Map<String, dynamic>.from(r.first as Map));
       }
     } catch (_) {}
   }
 
-  Map<String, dynamic>? get mia {
-    for (final n in notas) {
-      if (n['usuario'] == widget.usuario.id) return n;
+  Future<void> alternar() async {
+    final n = nota;
+    if (n == null) return;
+    final url = n['preview'] as String?;
+    if (url == null) return;
+    try {
+      if (audio == null) {
+        final c = VideoPlayerController.networkUrl(Uri.parse(url));
+        audio = c;
+        await c.initialize();
+        c.addListener(() {
+          final fin = c.value.position >= c.value.duration &&
+              c.value.duration > Duration.zero;
+          if (fin && sonando && mounted) setState(() => sonando = false);
+        });
+      }
+      final c = audio!;
+      if (sonando) {
+        await c.pause();
+        if (mounted) setState(() => sonando = false);
+      } else {
+        if (c.value.position >= c.value.duration) await c.seekTo(Duration.zero);
+        await c.play();
+        if (mounted) setState(() => sonando = true);
+      }
+    } catch (_) {
+      if (mounted) avisar(context, 'No se pudo reproducir la canción');
     }
-    return null;
   }
 
-  Future<void> escribir() async {
-    final enlace = TextEditingController(text: mia?['enlace'] as String? ?? '');
-    final texto = TextEditingController(text: mia?['texto'] as String? ?? '');
-    final listo = await showDialog<bool>(
+  Future<void> crear() async {
+    final hecho = await elegirNota(context);
+    if (hecho) {
+      await audio?.dispose();
+      audio = null;
+      sonando = false;
+      await cargar();
+    }
+  }
+
+  Future<void> opciones() async {
+    final accion = await showModalBottomSheet<String>(
       context: context,
-      builder: (dialogo) => AlertDialog(
-        title: const Text('Tu nota de música'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Dura 24 horas. Pega el enlace de una canción '
-              '(Spotify, YouTube...) y escribe algo corto.'),
-          TextField(
-            controller: enlace,
-            keyboardType: TextInputType.url,
-            decoration: const InputDecoration(hintText: 'https://...'),
-          ),
-          TextField(
-            controller: texto,
-            maxLength: 40,
-            decoration: const InputDecoration(hintText: 'Lo que escuchas hoy'),
-          ),
+      builder: (hoja) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: const Text('Cambiar canción'),
+              onTap: () => Navigator.pop(hoja, 'cambiar')),
+          ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Quitar nota'),
+              onTap: () => Navigator.pop(hoja, 'quitar')),
         ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogo, false),
-              child: const Text('Cancelar')),
-          TextButton(
-              onPressed: () => Navigator.pop(dialogo, true),
-              child: const Text('Publicar')),
-        ],
       ),
     );
-    if (listo != true) return;
-    try {
-      await db.rpc('poner_nota',
-          params: {'e': enlace.text.trim(), 't': texto.text.trim()});
-      await cargar();
-    } catch (e) {
-      if (mounted) {
-        avisar(
-            context,
-            e is PostgrestException && e.code == '23514'
-                ? 'Pega un enlace que empiece con https://'
-                : textoError(e));
+    if (accion == 'cambiar') {
+      await crear();
+    } else if (accion == 'quitar') {
+      try {
+        await db.rpc('quitar_nota');
+        await audio?.dispose();
+        audio = null;
+        sonando = false;
+        await cargar();
+      } catch (e) {
+        if (mounted) avisar(context, textoError(e));
       }
     }
   }
 
-  Future<void> quitar() async {
-    try {
-      await db.rpc('quitar_nota');
-      await cargar();
-    } catch (e) {
-      if (mounted) avisar(context, textoError(e));
-    }
-  }
-
-  String restante(String creado) {
-    final fin = DateTime.parse(creado).add(const Duration(hours: 24));
-    final falta = fin.difference(DateTime.now());
-    if (falta.inMinutes <= 0) return 'Termina pronto';
-    if (falta.inHours >= 1) return 'Quedan ${falta.inHours} h';
-    return 'Quedan ${falta.inMinutes} min';
-  }
-
-  void abrirNota(Map<String, dynamic> n) {
-    final suya = n['usuario'] == widget.usuario.id;
-    showDialog<void>(
-      context: context,
-      builder: (dialogo) => AlertDialog(
-        title: Row(children: [
-          Avatar(
-              ruta: n['foto'] as String?,
-              color: colorDe(n['color'] as num),
-              radio: 18),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Text(n['nombre'] as String,
-                  overflow: TextOverflow.ellipsis)),
-        ]),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          if ((n['texto'] as String).isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(n['texto'] as String,
-                  style: const TextStyle(fontSize: 16)),
-            ),
-          TarjetaMusica(url: n['enlace'] as String),
-          const SizedBox(height: 6),
-          Text(restante(n['creado'] as String),
-              style: TextStyle(color: gris, fontSize: 12)),
-        ]),
-        actions: [
-          if (suya) ...[
-            TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogo);
-                  quitar();
-                },
-                child: const Text('Quitar')),
-            TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogo);
-                  escribir();
-                },
-                child: const Text('Cambiar')),
-          ] else
-            TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogo);
-                  abrir<void>(
-                      context,
-                      VerPerfil(
-                          id: n['usuario'] as String,
-                          usuario: widget.usuario));
-                },
-                child: const Text('Ver perfil')),
-          TextButton(
-              onPressed: () => Navigator.pop(dialogo),
-              child: const Text('Cerrar')),
-        ],
-      ),
-    );
-  }
-
-  Widget globo(String texto, {bool vacio = false}) {
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 78),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: tema.carta,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tema.linea),
-      ),
-      child: Text(texto,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-              fontSize: 11, color: vacio ? gris : plata, height: 1.1)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final yo = mia;
-    final otras =
-        notas.where((n) => n['usuario'] != widget.usuario.id).toList();
-    return SizedBox(
-      height: 112,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        children: [
-          GestureDetector(
-            onTap: yo == null ? escribir : () => abrirNota(yo),
-            child: SizedBox(
-              width: 84,
-              child: Column(children: [
-                globo(
-                    yo == null
-                        ? 'Nota de música'
-                        : ((yo['texto'] as String).isEmpty
-                            ? '♪'
-                            : '♪ ${yo['texto']}'),
-                    vacio: yo == null),
-                const SizedBox(height: 4),
-                Stack(clipBehavior: Clip.none, children: [
-                  Avatar(
-                      ruta: yo?['foto'] as String?,
-                      color: tema.acento,
-                      radio: 22),
-                  if (yo == null)
-                    Positioned(
-                      right: -4,
-                      bottom: -4,
-                      child: CircleAvatar(
-                          radius: 9,
-                          backgroundColor: tema.acento,
-                          child: const Icon(Icons.add,
-                              size: 14, color: Colors.white)),
-                    ),
-                ]),
-                const SizedBox(height: 2),
-                Text('Tu nota',
-                    style: TextStyle(fontSize: 11, color: gris),
+    final n = nota;
+    if (n == null) {
+      if (!widget.mio) return const SizedBox.shrink();
+      return GestureDetector(
+        onTap: crear,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: const Color(0x99000000),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white24),
+          ),
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.add, size: 14, color: Colors.white70),
+            SizedBox(width: 4),
+            Text('Nota de música',
+                style: TextStyle(color: Colors.white70, fontSize: 11)),
+          ]),
+        ),
+      );
+    }
+    final portada = n['portada'] as String?;
+    final texto = (n['texto'] as String?) ?? '';
+    return GestureDetector(
+      onTap: alternar,
+      onLongPress: widget.mio ? opciones : null,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 200),
+        padding: const EdgeInsets.fromLTRB(5, 5, 10, 5),
+        decoration: BoxDecoration(
+          color: const Color(0xB3000000),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white24),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Stack(alignment: Alignment.center, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: portada == null
+                  ? Container(
+                      width: 30,
+                      height: 30,
+                      color: Colors.white12,
+                      child: const Icon(Icons.music_note,
+                          size: 16, color: Colors.white70))
+                  : Image.network(portada,
+                      width: 30,
+                      height: 30,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                          width: 30, height: 30, color: Colors.white12)),
+            ),
+            Icon(sonando ? Icons.pause : Icons.play_arrow,
+                size: 16, color: Colors.white),
+          ]),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (texto.isNotEmpty)
+                  Text(texto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold)),
+                Text(
+                    '${n['titulo']}${(n['artista'] as String?)?.isNotEmpty == true ? ' · ${n['artista']}' : ''}',
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-              ]),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: texto.isEmpty ? 12 : 10.5)),
+              ],
             ),
           ),
-          for (final n in otras)
-            GestureDetector(
-              onTap: () => abrirNota(n),
-              child: SizedBox(
-                width: 84,
-                child: Column(children: [
-                  globo((n['texto'] as String).isEmpty
-                      ? '♪'
-                      : '♪ ${n['texto']}'),
-                  const SizedBox(height: 4),
-                  Avatar(
-                      ruta: n['foto'] as String?,
-                      color: colorDe(n['color'] as num),
-                      radio: 22),
-                  const SizedBox(height: 2),
-                  Text(n['nombre'] as String,
-                      style: TextStyle(fontSize: 11, color: gris),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                ]),
-              ),
-            ),
-        ],
+        ]),
       ),
     );
   }

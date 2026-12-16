@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat.dart';
 import 'actualizar.dart';
+import 'aviso_pv.dart';
 import 'estilo.dart';
 import 'perfil.dart';
 
@@ -212,7 +213,11 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
         .stream(primaryKey: ['id'])
         .order('id', ascending: false)
         .limit(1)
-        .listen((_) => entregar(), onError: (_) {});
+        .listen((filas) {
+      entregar();
+      revisarNuevoPrivado(filas);
+    }, onError: (_) {});
+    miTemaPerfil.addListener(sincronizarTema);
     revisarAdmin();
     relojAdmin =
         Timer.periodic(const Duration(seconds: 60), (_) => revisarAdmin());
@@ -223,10 +228,41 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
         .limit(50)
         .listen((filas) {
       final nuevas = filas.where((a) => a['leido'] == false);
-      avisosNuevos.value = nuevas.length;
+      avisosNuevos.value = nuevas.where((a) => a['tipo'] != 'privado').length;
       privadosNuevos.value =
           nuevas.where((a) => a['tipo'] == 'privado').length;
     }, onError: (_) {});
+  }
+
+  int? ultimoPv;
+
+  /// Muestra el aviso animado cuando llega un mensaje privado nuevo
+  void revisarNuevoPrivado(List<Map<String, dynamic>> filas) {
+    if (filas.isEmpty) {
+      ultimoPv ??= 0;
+      return;
+    }
+    final f = filas.first;
+    final id = (f['id'] as num).toInt();
+    if (ultimoPv == null) {
+      ultimoPv = id; // la primera lectura son mensajes viejos
+      return;
+    }
+    if (id <= ultimoPv!) return;
+    ultimoPv = id;
+    if (f['para'] != widget.usuario.id || f['de'] == widget.usuario.id) return;
+    if (chatAbierto.value == f['de']) return;
+    avisoPrivado.value = f;
+  }
+
+  /// En la pestaña Perfil se ve tu estilo de perfil; en las demás, el de tu app
+  void sincronizarTema([Object? destino]) {
+    final p = destino is int ? destino : pestana;
+    if (p == 1 && miTemaPerfil.value != null) {
+      temaTemporal('mio', temaPorId(miTemaPerfil.value));
+    } else {
+      quitarTemaTemporal('mio');
+    }
   }
 
   /// Avisa que sigues en la app y que los mensajes ya te llegaron
@@ -251,6 +287,8 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    miTemaPerfil.removeListener(sincronizarTema);
+    quitarTemaTemporal('mio');
     latido?.cancel();
     entregas?.cancel();
     avisos?.cancel();
@@ -278,7 +316,8 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Column(children: [
+      body: Stack(fit: StackFit.expand, children: [
+        Column(children: [
         const BannerActualizar(),
         Expanded(
             child: Fondo(
@@ -293,12 +332,17 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
                 refrescar: refrescarPerfil)),
       ]))),
       ]),
+        Align(
+            alignment: Alignment.topCenter,
+            child: AvisoPrivadoFlotante(usuario: widget.usuario)),
+      ]),
       bottomNavigationBar: NavigationBar(
         backgroundColor: tema.fondo,
         indicatorColor: tema.acento.withAlpha(120),
         selectedIndex: pestana,
         onDestinationSelected: (i) {
           FocusScope.of(context).unfocus();
+          sincronizarTema(i);
           setState(() {
             pestana = i;
             FocusManager.instance.primaryFocus?.unfocus();

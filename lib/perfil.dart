@@ -17,6 +17,7 @@ import 'grupos.dart';
 import 'main.dart';
 import 'marcos.dart';
 import 'muro.dart';
+import 'notas.dart';
 import 'paises.dart';
 import 'privados.dart';
 import 'recortar.dart';
@@ -32,6 +33,9 @@ const motivosPerfil = [
 ];
 
 /// El perfil tal como lo ven las demás personas
+/// Estilo del perfil propio (lo usa la pestaña Perfil para pintarse con él)
+final miTemaPerfil = ValueNotifier<String?>(null);
+
 class VerPerfil extends StatefulWidget {
   const VerPerfil(
       {super.key, required this.id, required this.usuario, this.refrescar});
@@ -62,6 +66,7 @@ class _VerPerfilState extends State<VerPerfil> {
   @override
   void dispose() {
     widget.refrescar?.removeListener(cargar);
+    if (widget.id != widget.usuario.id) quitarTemaTemporal('perfil:${widget.id}');
     super.dispose();
   }
 
@@ -76,6 +81,14 @@ class _VerPerfilState extends State<VerPerfil> {
           ? null
           : Map<String, dynamic>.from(filas.first as Map);
       fallo = false;
+      final estilo = datos?['tema_perfil'] as String?;
+      if (widget.id == widget.usuario.id) {
+        miTemaPerfil.value = estilo;
+      } else if (estilo != null) {
+        temaTemporal('perfil:${widget.id}', temaPorId(estilo));
+      } else {
+        quitarTemaTemporal('perfil:${widget.id}');
+      }
     } catch (e) {
       fallo = true;
     }
@@ -215,6 +228,11 @@ class _VerPerfilState extends State<VerPerfil> {
             stops: [0.45, 1],
           ),
         ),
+      ),
+      Positioned(
+        left: 14,
+        bottom: 122,
+        child: NotaPerfil(key: ValueKey('nota$vez'), id: widget.id, mio: mio),
       ),
       Positioned(
         left: 18,
@@ -533,6 +551,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   final descripcion = TextEditingController();
   String genero = 'Prefiero no decir';
   String? pais;
+  String? temaPerfil;
   String? rutaFoto;
   DateTime? nacimiento;
   Color color = const Color(0xFFDCD9D4);
@@ -581,6 +600,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         descripcion.text = fila['descripcion'] as String? ?? '';
         genero = fila['genero'] as String? ?? genero;
         pais = fila['pais'] as String?;
+        temaPerfil = fila['tema_perfil'] as String?;
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
         privados = fila['privados'] as bool? ?? true;
@@ -619,6 +639,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'descripcion': descripcion.text.trim(),
         'genero': genero,
         'pais': pais,
+        'tema_perfil': temaPerfil,
         'marco': marco,
         'privados': privados,
         'animacion': animacion,
@@ -817,6 +838,22 @@ class _EditarPerfilState extends State<EditarPerfil> {
         if (fondo != null)
           TextButton(onPressed: quitarFondo, child: const Text('Quitar')),
       ]),
+      Text('Estilo de tu perfil (así lo ven los demás)',
+          style: TextStyle(color: gris)),
+      Wrap(spacing: 8, children: [
+        ChoiceChip(
+          label: const Text('El de cada persona'),
+          selected: temaPerfil == null,
+          onSelected: (_) => setState(() => temaPerfil = null),
+        ),
+        for (final t in temas)
+          ChoiceChip(
+            label: Text(t.nombre),
+            selected: temaPerfil == t.id,
+            onSelected: (_) => setState(() => temaPerfil = t.id),
+          ),
+      ]),
+      const SizedBox(height: 12),
       Text('Animación', style: TextStyle(color: gris)),
       Wrap(spacing: 8, children: [
         for (final a in animaciones.entries)

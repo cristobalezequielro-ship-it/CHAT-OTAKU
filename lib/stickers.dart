@@ -75,6 +75,7 @@ class PanelStickers extends StatefulWidget {
 
 class _PanelStickersState extends State<PanelStickers> {
   List<Map<String, dynamic>> mios = [];
+  List<Map<String, dynamic>> guardados = [];
   bool subiendo = false;
 
   @override
@@ -90,7 +91,13 @@ class _PanelStickersState extends State<PanelStickers> {
           .select()
           .eq('dueno', widget.usuario.id)
           .order('id', ascending: false);
-      if (mounted) setState(() => mios = filas);
+      final g = await db.rpc('mis_stickers_guardados') as List;
+      if (mounted) {
+        setState(() {
+          mios = filas;
+          guardados = [for (final x in g) Map<String, dynamic>.from(x as Map)];
+        });
+      }
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -197,6 +204,20 @@ class _PanelStickersState extends State<PanelStickers> {
                 if (s['aprobado'] != true)
                   const Icon(Icons.schedule, color: Colors.white),
               ]),
+            ),
+          for (final g in guardados)
+            InkWell(
+              onTap: () => widget.alElegir('c:${g['id']}'),
+              onLongPress: () async {
+                try {
+                  await db.rpc('quitar_sticker_guardado',
+                      params: {'i': (g['id'] as num).toInt()});
+                  await cargar();
+                } catch (e) {
+                  if (mounted) avisar(context, textoError(e));
+                }
+              },
+              child: StickerImagen('c:${g['ruta']}', lado: 80),
             ),
           for (final s in stickersApp)
             InkWell(

@@ -2854,3 +2854,71 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 13: estilo de perfil y notas de musica con buscador =====
+-- Estilo con el que los demas ven tu perfil (vacio = el estilo de quien te ve)
+alter table public.perfiles add column if not exists tema_perfil text
+  check (tema_perfil is null or tema_perfil ~ '^[a-z]{2,20}$');
+grant insert (tema_perfil), update (tema_perfil) on public.perfiles to authenticated;
+drop function if exists public.perfil_publico(uuid);
+create or replace function public.perfil_publico(u uuid)
+returns table (nombre text, color bigint, foto text, descripcion text, genero text, estrellas integer, marco text, la_sigo boolean, edad integer, fondo text, animacion text, comparte_diario boolean, color_animacion bigint, comentarios boolean, codigo text, pais text, tema_perfil text)
+language sql stable security definer set search_path = '' as $$
+  select p.nombre, p.color, p.foto, p.descripcion, p.genero, p.estrellas, p.marco,
+    exists (select 1 from public.seguidores s where s.seguidor = auth.uid() and s.seguido = u),
+    case when p.nacimiento <= current_date - interval '18 years'
+      then extract(year from age(p.nacimiento))::integer end,
+    p.fondo, p.animacion,
+    coalesce((select compartir from public.diario_claves where usuario = u), false),
+    p.color_animacion, p.comentarios, p.codigo, p.pais, p.tema_perfil
+  from public.perfiles p
+  where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+revoke execute on function public.perfil_publico(uuid) from public;
+grant execute on function public.perfil_publico(uuid) to authenticated;
+
+-- Notas de musica: se elige la cancion en un buscador (sin pegar enlaces)
+alter table public.notas_musica alter column enlace drop not null;
+alter table public.notas_musica add column if not exists titulo text
+  check (titulo is null or char_length(titulo) between 1 and 120);
+alter table public.notas_musica add column if not exists artista text
+  check (artista is null or char_length(artista) <= 120);
+alter table public.notas_musica add column if not exists portada text
+  check (portada is null or (char_length(portada) <= 400 and portada ~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'));
+alter table public.notas_musica add column if not exists preview text
+  check (preview is null or (char_length(preview) <= 400 and preview ~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'));
+drop function if exists public.poner_nota(text, text);
+drop function if exists public.notas_activas();
+create or replace function public.poner_nota(t text, ti text, ar text, po text, pr text, en text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = auth.uid() and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if coalesce(trim(ti), '') = '' then raise exception 'Elige una canción'; end if;
+  insert into public.notas_musica (usuario, enlace, texto, titulo, artista, portada, preview, creado)
+  values (auth.uid(), nullif(trim(coalesce(en, '')), ''), left(trim(coalesce(t, '')), 40),
+    left(trim(ti), 120), left(trim(coalesce(ar, '')), 120),
+    nullif(trim(coalesce(po, '')), ''), nullif(trim(coalesce(pr, '')), ''), now())
+  on conflict (usuario) do update set enlace = excluded.enlace, texto = excluded.texto,
+    titulo = excluded.titulo, artista = excluded.artista, portada = excluded.portada,
+    preview = excluded.preview, creado = now();
+end $$;
+create or replace function public.nota_de(u uuid)
+returns table (texto text, titulo text, artista text, portada text, preview text, enlace text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select n.texto, n.titulo, n.artista, n.portada, n.preview, n.enlace, n.creado
+  from public.notas_musica n
+  where n.usuario = u and n.titulo is not null
+    and n.creado > now() - interval '24 hours'
+    and (u = auth.uid() or not public.bloqueo_entre(auth.uid(), u));
+$$;
+do $$
+declare f text;
+begin
+  foreach f in array array['poner_nota(text, text, text, text, text, text)', 'nota_de(uuid)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

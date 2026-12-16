@@ -115,6 +115,40 @@ void ponerLigero(bool si) {
 
 final temaActual = ValueNotifier<Tema>(temas.first);
 
+/// El estilo que tú elegiste para tu app (temaActual puede cambiar un rato
+/// mientras ves el perfil de alguien con su propio estilo)
+Tema temaBase = temas.first;
+final _pilaTemas = <String, Tema?>{};
+
+Tema temaPorId(String? id) =>
+    temas.firstWhere((t) => t.id == id, orElse: () => temaBase);
+
+void _aplicarPila() {
+  Tema? arriba;
+  for (final v in _pilaTemas.values) {
+    arriba = v;
+  }
+  final destino = arriba ?? temaBase;
+  if (!identical(temaActual.value, destino)) temaActual.value = destino;
+}
+
+void _programarTema() {
+  WidgetsBinding.instance.addPostFrameCallback((_) => _aplicarPila());
+  WidgetsBinding.instance.scheduleFrame();
+}
+
+/// Pone un estilo temporal (null = el de tu app) hasta que se quite con la misma clave
+void temaTemporal(String clave, Tema? t) {
+  _pilaTemas.remove(clave);
+  _pilaTemas[clave] = t;
+  _programarTema();
+}
+
+void quitarTemaTemporal(String clave) {
+  _pilaTemas.remove(clave);
+  _programarTema();
+}
+
 Tema get tema => temaActual.value;
 Color get plata => tema.texto;
 Color get gris => tema.tenue;
@@ -176,8 +210,8 @@ Future<void> cargarTema() async {
     final guardado = await SharedPreferences.getInstance();
     colorMio = guardado.getInt('burbuja');
     final id = guardado.getString('tema');
-    temaActual.value =
-        temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
+    temaBase = temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
+    temaActual.value = temaBase;
     estiloBurbuja.value = guardado.getString('burbuja_estilo') ?? 'limpia';
     modoLigero.value = guardado.getBool('ligero') ?? false;
     fondoAppTipo.value = guardado.getString('fondo_app') ?? 'ninguna';
@@ -186,7 +220,8 @@ Future<void> cargarTema() async {
 }
 
 void ponerTema(Tema nuevo) {
-  temaActual.value = nuevo;
+  temaBase = nuevo;
+  _aplicarPila();
   SharedPreferences.getInstance()
       .then((p) => p.setString('tema', nuevo.id), onError: (_) => false);
   // Al cambiar de estilo las burbujas vuelven al color del estilo
@@ -730,8 +765,26 @@ class Avatar extends StatelessWidget {
   }
 }
 
-class ElegirEstilo extends StatelessWidget {
+class ElegirEstilo extends StatefulWidget {
   const ElegirEstilo({super.key});
+
+  @override
+  State<ElegirEstilo> createState() => _ElegirEstiloState();
+}
+
+class _ElegirEstiloState extends State<ElegirEstilo> {
+  @override
+  void initState() {
+    super.initState();
+    // Mientras eliges, se ve tu estilo y no el de tu perfil
+    temaTemporal('elegir', null);
+  }
+
+  @override
+  void dispose() {
+    quitarTemaTemporal('elegir');
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

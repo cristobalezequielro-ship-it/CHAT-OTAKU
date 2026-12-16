@@ -6,6 +6,7 @@ import 'avisos.dart';
 import 'buscar.dart';
 import 'conversacion.dart';
 import 'actualizar.dart';
+import 'sugerencias.dart';
 import 'estado.dart';
 import 'gente.dart';
 import 'estilo.dart';
@@ -187,6 +188,16 @@ class _ChatState extends State<Chat> {
                 ),
               ),
           ]),
+          ListTile(
+            leading: const Icon(Icons.feedback_outlined),
+            title: const Text('Sugerencias y bugs'),
+            subtitle: Text('Cuéntanos qué mejorar o qué falla',
+                style: TextStyle(color: gris)),
+            onTap: () {
+              Navigator.pop(hoja);
+              abrir<void>(context, const PantallaSugerencias());
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.favorite),
             title: const Text('Apoyar el proyecto'),

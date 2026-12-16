@@ -64,3 +64,11 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Modo ligero (`modoLigero`, Ajustes): apaga fondos animados, marcos animados y animación de entrada de mensajes; los controladores se detienen.
 - RepaintBoundary por mensaje en la lista.
 - Requiere pegar todo.sql de nuevo (sección v11).
+
+## v0.1.27 (v12 + v13)
+- Chats privados: mensajes de hasta 2000 letras / 40 renglones (`limite_texto` según tabla); "Ver más" (`TextoLargo`) en burbujas largas; eliminar chat solo para mí (`chats_borrados`, `borrar_chat`, `mis_privados` filtra); guardar stickers ajenos (`stickers_guardados`, `guardar_sticker`, `resolver_sticker` acepta guardados); Sugerencias y bugs (`sugerencias`, pantalla lib/sugerencias.dart, pestaña en admin).
+- Aviso animado de mensaje privado (lib/aviso_pv.dart): sustituye a la campana para privados (`avisosNuevos` ya no cuenta tipo 'privado'); no sale si el chat está abierto, silenciado o bloqueado.
+- Estilo de perfil: `perfiles.tema_perfil`; al ver un perfil ajeno se aplica su estilo con una pila temporal (`temaTemporal`/`quitarTemaTemporal`, `temaBase`); la pestaña Perfil usa `miTemaPerfil`. Se elige en Editar perfil.
+- Notas de música ahora en el perfil (chip pequeño sobre el avatar, lib/notas.dart), con buscador de canciones del catálogo público de Apple (iTunes Search API, preview de 30 s con video_player) — sin pegar enlaces. SQL: `poner_nota(t, ti, ar, po, pr, en)`, `nota_de(u)`.
+- Firma: llave cifrada en firma/llave.jks.enc; solo falta el secreto ANDROID_KEYSTORE_PASSWORD correcto.
+- Hay que pegar todo.sql de nuevo (secciones v12 y v13).
