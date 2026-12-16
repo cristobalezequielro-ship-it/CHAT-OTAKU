@@ -44,6 +44,22 @@ int? colorMio;
 Color colorDe(num valor) =>
     valor.toInt() == colorAuto ? tema.brillo : Color(valor.toInt());
 
+/// Cómo se ven las burbujas del chat (solo en tu celular)
+final estiloBurbuja = ValueNotifier<String>('limpia');
+const estilosBurbuja = {
+  'limpia': 'Limpia (redondeada)',
+  'filo': 'Filo cibersigil',
+  'barra': 'Barra simple',
+  'neon': 'Neón',
+};
+
+void ponerEstiloBurbuja(String nuevo) {
+  estiloBurbuja.value = nuevo;
+  SharedPreferences.getInstance().then((p) => p.setString('burbuja_estilo', nuevo),
+      onError: (_) => false);
+  _repintar();
+}
+
 void _repintar() {
   // Vuelve a pintar todas las pantallas sin perder dónde estabas
   void marcar(Element e) {
@@ -79,6 +95,7 @@ Future<void> cargarTema() async {
     final id = guardado.getString('tema');
     temaActual.value =
         temas.firstWhere((t) => t.id == id, orElse: () => temas.first);
+    estiloBurbuja.value = guardado.getString('burbuja_estilo') ?? 'limpia';
     fondoAppTipo.value = guardado.getString('fondo_app') ?? 'ninguna';
     fondoAppColor.value = guardado.getInt('fondo_app_color') ?? colorAuto;
   } catch (_) {}

@@ -33,3 +33,11 @@ Música se reproduce dentro de la app (WebView con embed de Spotify/YouTube/Soun
 
 ## v0.1.19 (versión 7)
 Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pantalla Personas con filtro conectados/desconectados (icono de gente en Chat), 7 animaciones nuevas de perfil (estrellas, nieve, código, ecualizador, notas, burbujas, aurora), 7 marcos nuevos (neon, hielo, sakura, orbitas, corona, halo, glitch) y fondo animado de TODA la app elegible en Elegir estilo (solo local, shared_preferences fondo_app).
+
+## v0.1.20 (v8)
+- Perfil: Scaffold con fondo sólido (no se ve la animación global).
+- Stickers nuevos de la mascota "Oti" (20 PNG, assets/stickers/oti_*.png) al inicio de `stickersApp`.
+- Estilo de burbujas (limpia/filo/barra/neón) en Ajustes; guardado en shared_preferences 'burbuja_estilo'.
+- lib/actualizar.dart: consulta GitHub releases/latest (repo debe ser público) y muestra banner "Actualizar"; también "Buscar actualización" en Ajustes.
+- apk.yml: firma con llave fija si existen los secretos ANDROID_KEYSTORE_BASE64 / _PASSWORD / ANDROID_KEY_ALIAS / _KEY_PASSWORD; notas del release = mensaje del commit.
+- No hay cambios de SQL.

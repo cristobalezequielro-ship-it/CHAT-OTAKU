@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat.dart';
+import 'actualizar.dart';
 import 'estilo.dart';
 import 'perfil.dart';
 
@@ -190,6 +191,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    buscarActualizacion();
     latir();
     latido = Timer.periodic(const Duration(seconds: 45), (_) => latir());
     entregas = db
@@ -227,6 +229,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     if (estado == AppLifecycleState.resumed) {
+      buscarActualizacion();
       latir();
       revisarAdmin();
     }
@@ -262,7 +265,12 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Fondo(animado: true, child: Stack(fit: StackFit.expand, children: [
+      body: Column(children: [
+        const BannerActualizar(),
+        Expanded(
+            child: Fondo(
+                animado: true,
+                child: Stack(fit: StackFit.expand, children: [
         capa(0, Chat(usuario: widget.usuario)),
         capa(
             1,
@@ -270,7 +278,8 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
                 id: widget.usuario.id,
                 usuario: widget.usuario,
                 refrescar: refrescarPerfil)),
-      ])),
+      ]))),
+      ]),
       bottomNavigationBar: NavigationBar(
         backgroundColor: tema.fondo,
         indicatorColor: tema.acento.withAlpha(120),

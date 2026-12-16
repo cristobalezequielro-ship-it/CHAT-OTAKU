@@ -5,6 +5,7 @@ import 'apoyo.dart';
 import 'avisos.dart';
 import 'buscar.dart';
 import 'conversacion.dart';
+import 'actualizar.dart';
 import 'estado.dart';
 import 'gente.dart';
 import 'estilo.dart';
@@ -107,6 +108,51 @@ class _ChatState extends State<Chat> {
             onTap: () {
               Navigator.pop(hoja);
               elegirMiEstado(context);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: const Text('Estilo de burbujas'),
+            subtitle: Text(estilosBurbuja[estiloBurbuja.value] ?? ''),
+            onTap: () async {
+              Navigator.pop(hoja);
+              final nuevo = await showDialog<String>(
+                context: context,
+                builder: (dialogo) => SimpleDialog(
+                  title: const Text('Estilo de burbujas'),
+                  children: [
+                    for (final e in estilosBurbuja.entries)
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(dialogo, e.key),
+                        child: Row(children: [
+                          Icon(e.key == estiloBurbuja.value
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off),
+                          const SizedBox(width: 10),
+                          Text(e.value),
+                        ]),
+                      ),
+                  ],
+                ),
+              );
+              if (nuevo != null) ponerEstiloBurbuja(nuevo);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.system_update),
+            title: const Text('Buscar actualización'),
+            subtitle: Text('Versión instalada: $version'),
+            onTap: () async {
+              Navigator.pop(hoja);
+              final r = await buscarActualizacion(forzar: true);
+              if (!context.mounted) return;
+              avisar(
+                  context,
+                  r == 'nueva'
+                      ? 'Hay una versión nueva, mira arriba'
+                      : r == 'al_dia'
+                          ? 'Ya tienes la última versión'
+                          : 'No se pudo revisar ahora');
             },
           ),
           const ListTile(title: Text('Color de tus mensajes')),

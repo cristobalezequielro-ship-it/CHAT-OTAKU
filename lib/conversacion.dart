@@ -407,6 +407,12 @@ class _ConversacionState extends State<Conversacion>
     final cita = m['respuesta_texto'] as String?;
     final sticker = tapado ? null : m['sticker'] as String?;
     final ancho = min(MediaQuery.of(context).size.width * 0.64, 340.0);
+    final estilo = estiloBurbuja.value;
+    final relleno = estilo == 'filo'
+        ? EdgeInsets.fromLTRB(mio ? 14 : 18, 7, mio ? 18 : 14, 7)
+        : estilo == 'barra'
+            ? EdgeInsets.fromLTRB(mio ? 8 : 14, 5, mio ? 14 : 8, 5)
+            : const EdgeInsets.fromLTRB(13, 8, 13, 6);
 
     final cuerpo = GestureDetector(
       onTap: privado ? null : () => verPerfil(autor),
@@ -414,9 +420,9 @@ class _ConversacionState extends State<Conversacion>
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ancho),
         child: CustomPaint(
-          painter: _PintorMensaje(color, mio),
+          painter: _PintorMensaje(color, mio, estilo),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(mio ? 14 : 18, 7, mio ? 18 : 14, 7),
+            padding: relleno,
             child: Column(
               crossAxisAlignment:
                   mio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -734,11 +740,12 @@ class LimiteRenglones extends TextInputFormatter {
       '\n'.allMatches(newValue.text).length > 5 ? oldValue : newValue;
 }
 
-/// Cada mensaje va junto a una hoja cibersigil de su color, sin caja
+/// Decorado de cada mensaje según el estilo de burbuja elegido
 class _PintorMensaje extends CustomPainter {
-  _PintorMensaje(this.color, this.mio);
+  _PintorMensaje(this.color, this.mio, this.estilo);
   final Color color;
   final bool mio;
+  final String estilo;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -746,6 +753,47 @@ class _PintorMensaje extends CustomPainter {
     if (mio) {
       canvas.translate(size.width, 0);
       canvas.scale(-1, 1);
+    }
+    if (estilo == 'limpia') {
+      final forma = RRect.fromRectAndCorners(Offset.zero & size,
+          topLeft: const Radius.circular(4),
+          topRight: const Radius.circular(18),
+          bottomLeft: const Radius.circular(18),
+          bottomRight: const Radius.circular(18));
+      canvas.drawRRect(forma, Paint()..color = color.withAlpha(mio ? 58 : 40));
+      canvas.drawRRect(
+          forma.deflate(0.5),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1
+            ..color = color.withAlpha(130));
+      return;
+    }
+    if (estilo == 'barra') {
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(0, 2, 3, h - 4), const Radius.circular(2)),
+          Paint()..color = color);
+      return;
+    }
+    if (estilo == 'neon') {
+      final forma = RRect.fromRectAndRadius(
+          Offset.zero & size, const Radius.circular(14));
+      canvas.drawRRect(forma, Paint()..color = color.withAlpha(20));
+      canvas.drawRRect(
+          forma,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = color.withAlpha(130)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+      canvas.drawRRect(
+          forma,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4
+            ..color = color);
+      return;
     }
     canvas.drawRect(
       Offset.zero & size,
@@ -762,7 +810,7 @@ class _PintorMensaje extends CustomPainter {
 
   @override
   bool shouldRepaint(_PintorMensaje old) =>
-      old.color != color || old.mio != mio;
+      old.color != color || old.mio != mio || old.estilo != estilo;
 }
 
 /// Foto, video o audio de un privado. No se carga hasta que lo tocas

@@ -339,6 +339,7 @@ class _VerPerfilState extends State<VerPerfil> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: tema.fondo,
       appBar: barra(mio ? 'Mi perfil' : 'Perfil', acciones: [
         if (mio)
           ValueListenableBuilder<bool>(
