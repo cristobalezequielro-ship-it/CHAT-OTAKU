@@ -2674,3 +2674,183 @@ end $$;
 drop trigger if exists avisar_nuevo on public.perfiles;
 create trigger avisar_nuevo after insert on public.perfiles
   for each row execute function public.avisar_nuevo();
+
+-- ===== version 12: mensajes largos en privado, eliminar chats, guardar stickers, sugerencias y bugs =====
+-- En privado se pueden mensajes de hasta 2000 letras y 40 renglones
+alter table public.privados drop constraint if exists privados_texto_check;
+alter table public.privados add constraint privados_texto_check check (char_length(texto) <= 2000);
+create or replace function public.limite_texto() returns trigger
+language plpgsql set search_path = '' as $$
+declare tope integer := 300; renglones integer := 5;
+begin
+  if tg_table_name = 'privados' then tope := 2000; renglones := 39; end if;
+  new.texto := regexp_replace(trim(both E' \n\t\r' from coalesce(new.texto, '')), E'(\r?\n[ \t]*)+', E'\n', 'g');
+  if char_length(new.texto) > tope or char_length(new.texto) - char_length(replace(new.texto, E'\n', '')) > renglones then
+    if tg_table_name = 'privados' then
+      raise exception 'Mensaje muy largo (máximo 2000 letras y 40 renglones)';
+    end if;
+    raise exception 'Mensaje muy largo (máximo 300 letras y 6 renglones)';
+  end if;
+  return new;
+end $$;
+
+-- Eliminar un chat privado (solo para ti; la otra persona lo sigue viendo)
+create table if not exists public.chats_borrados (
+  usuario uuid not null default auth.uid() references auth.users on delete cascade,
+  otro uuid not null references auth.users on delete cascade,
+  hasta bigint not null default 0,
+  primary key (usuario, otro)
+);
+alter table public.chats_borrados enable row level security;
+drop policy if exists "ver mis chats borrados" on public.chats_borrados;
+create policy "ver mis chats borrados" on public.chats_borrados for select to authenticated
+  using (usuario = (select auth.uid()));
+revoke all on public.chats_borrados from authenticated;
+grant select on public.chats_borrados to authenticated;
+drop function if exists public.borrar_chat(uuid);
+create or replace function public.borrar_chat(con uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare ultimo bigint;
+begin
+  select coalesce(max(p.id), 0) into ultimo from public.privados p
+    where (p.de = auth.uid() and p.para = con) or (p.de = con and p.para = auth.uid());
+  insert into public.chats_borrados as b (usuario, otro, hasta) values (auth.uid(), con, ultimo)
+  on conflict (usuario, otro) do update set hasta = excluded.hasta;
+end $$;
+revoke execute on function public.borrar_chat(uuid) from public;
+grant execute on function public.borrar_chat(uuid) to authenticated;
+
+create or replace function public.mis_privados()
+returns table (otro uuid, nombre text, color bigint, foto text, ultimo text, creado timestamptz, sin_leer integer, racha integer)
+language sql stable security definer set search_path = '' as $$
+  with mios as (
+    select m.*, case when m.de = auth.uid() then m.para else m.de end as con
+    from public.privados m
+    where (m.de = auth.uid() or m.para = auth.uid()) and not public.bloqueo_entre(m.de, m.para)
+      and m.id > coalesce((select b.hasta from public.chats_borrados b
+        where b.usuario = auth.uid() and b.otro = case when m.de = auth.uid() then m.para else m.de end), 0)
+  ),
+  ult as (select distinct on (con) * from mios order by con, id desc),
+  dias as (
+    select con, (mios.creado at time zone 'America/Mexico_City')::date as d
+    from mios group by 1, 2 having count(distinct de) = 2
+  ),
+  grupos as (
+    select con, d, d - (row_number() over (partition by con order by d))::integer as g from dias
+  ),
+  rachas as (
+    select con, count(*)::integer as n from grupos group by con, g
+    having max(d) >= (now() at time zone 'America/Mexico_City')::date - 1
+  )
+  select u.con, p.nombre, p.color, p.foto,
+    case when u.borrado then 'Mensaje eliminado'
+         when u.oculto then 'Mensaje oculto' when u.tipo is not null then case when u.tipo = 'musica' then 'Música' else initcap(u.tipo) end
+         when u.sticker is not null then 'Sticker' else left(u.texto, 120) end,
+    u.creado,
+    (select count(*)::integer from mios x where x.con = u.con and x.para = auth.uid() and not x.leido),
+    coalesce(r.n, 0)
+  from ult u
+  join public.perfiles p on p.id = u.con
+  left join rachas r on r.con = u.con
+  order by u.id desc;
+$$;
+revoke execute on function public.mis_privados() from public;
+grant execute on function public.mis_privados() to authenticated;
+
+-- Guardar los stickers que otros mandan
+create table if not exists public.stickers_guardados (
+  usuario uuid not null default auth.uid() references auth.users on delete cascade,
+  sticker bigint not null references public.stickers on delete cascade,
+  primary key (usuario, sticker)
+);
+alter table public.stickers_guardados enable row level security;
+revoke all on public.stickers_guardados from authenticated;
+create or replace function public.guardar_sticker(r text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare i bigint;
+begin
+  select id into i from public.stickers where ruta = r and aprobado;
+  if not found then raise exception 'Ese sticker no se puede guardar'; end if;
+  if (select count(*) from public.stickers_guardados where usuario = auth.uid()) >= 40 then
+    raise exception 'Ya tienes 40 stickers guardados';
+  end if;
+  insert into public.stickers_guardados (usuario, sticker) values (auth.uid(), i)
+  on conflict do nothing;
+end $$;
+create or replace function public.quitar_sticker_guardado(i bigint) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.stickers_guardados where usuario = auth.uid() and sticker = i;
+$$;
+create or replace function public.mis_stickers_guardados()
+returns table (id bigint, ruta text)
+language sql stable security definer set search_path = '' as $$
+  select s.id, s.ruta from public.stickers_guardados g
+  join public.stickers s on s.id = g.sticker
+  where g.usuario = auth.uid() and s.aprobado
+  order by s.id desc;
+$$;
+create or replace function public.resolver_sticker(s text, quien uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare r text;
+begin
+  if s ~ '^b:[a-z0-9_]{1,30}$' then return s; end if;
+  if s ~ '^c:[0-9]{1,15}$' then
+    select ruta into r from public.stickers
+      where id = substr(s, 3)::bigint and aprobado
+        and (dueno = quien or exists (select 1 from public.stickers_guardados g
+              where g.usuario = quien and g.sticker = stickers.id));
+    if found then return 'c:' || r; end if;
+  end if;
+  raise exception 'Ese sticker todavía no está aprobado';
+end $$;
+revoke execute on function public.resolver_sticker(text, uuid) from public;
+
+-- Sugerencias y bugs
+create table if not exists public.sugerencias (
+  id bigint generated always as identity primary key,
+  usuario uuid not null default auth.uid() references auth.users on delete cascade,
+  tipo text not null check (tipo in ('sugerencia', 'bug')),
+  texto text not null check (char_length(texto) between 5 and 1000),
+  version text not null default '',
+  estado text not null default 'nueva' check (estado in ('nueva', 'vista', 'resuelta')),
+  creado timestamptz not null default now()
+);
+alter table public.sugerencias enable row level security;
+revoke all on public.sugerencias from authenticated;
+create or replace function public.enviar_sugerencia(t text, x text, v text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if (select count(*) from public.sugerencias where usuario = auth.uid()
+        and creado > now() - interval '1 day') >= 5 then
+    raise exception 'Ya mandaste 5 hoy. Intenta mañana';
+  end if;
+  insert into public.sugerencias (tipo, texto, version) values (t, trim(x), left(coalesce(v, ''), 20));
+end $$;
+create or replace function public.admin_sugerencias()
+returns table (id bigint, nombre text, codigo text, tipo text, texto text, version text, estado text, creado timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'Solo el admin'; end if;
+  return query
+    select s.id, p.nombre, p.codigo, s.tipo, s.texto, s.version, s.estado, s.creado
+    from public.sugerencias s left join public.perfiles p on p.id = s.usuario
+    order by (s.estado = 'resuelta'), s.id desc limit 200;
+end $$;
+create or replace function public.admin_sugerencia_estado(i bigint, e text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'Solo el admin'; end if;
+  if e not in ('nueva', 'vista', 'resuelta') then raise exception 'Estado no valido'; end if;
+  update public.sugerencias set estado = e where id = i;
+end $$;
+do $$
+declare f text;
+begin
+  foreach f in array array['guardar_sticker(text)', 'quitar_sticker_guardado(bigint)',
+      'mis_stickers_guardados()', 'enviar_sugerencia(text, text, text)',
+      'admin_sugerencias()', 'admin_sugerencia_estado(bigint, text)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

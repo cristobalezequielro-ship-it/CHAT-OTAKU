@@ -39,28 +39,27 @@ jobs:
           cp -r icono/mipmap-* android/app/src/main/res/
       - run: flutter pub get
       - run: flutter build apk --release --dart-define=VERSION=0.1.${{ github.run_number }}
-      - name: Firmar con la llave fija (si existe)
+      - name: Firmar con la llave fija
         env:
-          LLAVE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           CLAVE_ALMACEN: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          CLAVE_ALIAS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$LLAVE" ]; then
-            export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
-            export CLAVE_ALIAS=$(printf %s "$CLAVE_ALIAS" | tr -d ' \r\n\t')
-            export ALIAS=$(printf %s "$ALIAS" | tr -d ' \r\n\t')
-            echo "$LLAVE" | base64 -d > "$RUNNER_TEMP/llave.jks"
-            AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
-            if "$AS" sign --ks "$RUNNER_TEMP/llave.jks" --ks-pass env:CLAVE_ALMACEN --ks-key-alias "$ALIAS" --key-pass env:CLAVE_ALIAS build/app/outputs/flutter-apk/app-release.apk; then
-              "$AS" verify build/app/outputs/flutter-apk/app-release.apk
-            else
-              echo "::warning::No se pudo firmar con la llave fija (revisa los secretos). Se usa la llave de prueba."
-            fi
-            rm -f "$RUNNER_TEMP/llave.jks"
-          else
-            echo "Sin llave fija: se firma con la llave de prueba"
+          export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
+          if [ -z "$CLAVE_ALMACEN" ]; then
+            echo "::warning::Falta el secreto ANDROID_KEYSTORE_PASSWORD. Se usa la llave de prueba."
+            exit 0
           fi
+          if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firma/llave.jks.enc -out "$RUNNER_TEMP/llave.jks" -pass env:CLAVE_ALMACEN; then
+            echo "::warning::La contraseña ANDROID_KEYSTORE_PASSWORD no es la correcta. Se usa la llave de prueba."
+            exit 0
+          fi
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          if "$AS" sign --ks "$RUNNER_TEMP/llave.jks" --ks-pass env:CLAVE_ALMACEN --ks-key-alias chatotaku --key-pass env:CLAVE_ALMACEN build/app/outputs/flutter-apk/app-release.apk; then
+            "$AS" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | head -3
+            echo "Firmado con la llave fija"
+          else
+            echo "::warning::No se pudo firmar. Se usa la llave de prueba."
+          fi
+          rm -f "$RUNNER_TEMP/llave.jks"
       - name: Publicar APK para descargar
         env:
           GH_TOKEN: ${{ github.token }}
