@@ -51,6 +51,126 @@ Future<List<Cancion>> buscarCanciones(String texto) async {
   }
 }
 
+/// Abre el buscador y devuelve la canción elegida (para mandarla en un chat)
+Future<Cancion?> elegirCancion(BuildContext context) {
+  return showModalBottomSheet<Cancion>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: tema.fondo,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (_) => const _BuscadorCanciones(enviar: true),
+  );
+}
+
+/// Tarjeta de una canción mandada en un chat (portada, título y 30 s de preview)
+class TarjetaCancion extends StatefulWidget {
+  const TarjetaCancion({super.key, required this.datos});
+  final String datos;
+
+  @override
+  State<TarjetaCancion> createState() => _TarjetaCancionState();
+}
+
+class _TarjetaCancionState extends State<TarjetaCancion> {
+  VideoPlayerController? audio;
+  bool sonando = false;
+  Map<String, dynamic> d = {};
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      d = Map<String, dynamic>.from(jsonDecode(widget.datos) as Map);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    audio?.dispose();
+    super.dispose();
+  }
+
+  Future<void> alternar() async {
+    final url = (d['u'] as String?) ?? '';
+    if (url.isEmpty) return;
+    try {
+      if (audio == null) {
+        final c = VideoPlayerController.networkUrl(Uri.parse(url));
+        audio = c;
+        await c.initialize();
+        c.addListener(() {
+          final fin = c.value.position >= c.value.duration &&
+              c.value.duration > Duration.zero;
+          if (fin && sonando && mounted) setState(() => sonando = false);
+        });
+      }
+      final c = audio!;
+      if (sonando) {
+        await c.pause();
+        if (mounted) setState(() => sonando = false);
+      } else {
+        if (c.value.position >= c.value.duration) await c.seekTo(Duration.zero);
+        await c.play();
+        if (mounted) setState(() => sonando = true);
+      }
+    } catch (_) {
+      if (mounted) avisar(context, 'No se pudo reproducir la canción');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final portada = (d['p'] as String?) ?? '';
+    return GestureDetector(
+      onTap: alternar,
+      child: Container(
+        width: 230,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0x66000000),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(children: [
+          Stack(alignment: Alignment.center, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: portada.isEmpty
+                  ? Container(
+                      width: 52,
+                      height: 52,
+                      color: Colors.white12,
+                      child: const Icon(Icons.music_note, color: Colors.white70))
+                  : Image.network(portada,
+                      width: 52,
+                      height: 52,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                          width: 52, height: 52, color: Colors.white12)),
+            ),
+            Icon(sonando ? Icons.pause_circle : Icons.play_circle,
+                color: Colors.white, size: 26),
+          ]),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text((d['t'] as String?) ?? 'Canción',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
+              Text((d['a'] as String?) ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Abre el buscador para elegir la canción de tu nota. Devuelve true si publicó.
 Future<bool> elegirNota(BuildContext context) async {
   final r = await showModalBottomSheet<bool>(
@@ -65,7 +185,8 @@ Future<bool> elegirNota(BuildContext context) async {
 }
 
 class _BuscadorCanciones extends StatefulWidget {
-  const _BuscadorCanciones();
+  const _BuscadorCanciones({this.enviar = false});
+  final bool enviar;
 
   @override
   State<_BuscadorCanciones> createState() => _BuscadorCancionesState();
@@ -247,7 +368,13 @@ class _BuscadorCancionesState extends State<_BuscadorCanciones> {
                                 maxLines: 1, overflow: TextOverflow.ellipsis),
                             subtitle: Text(c.artista,
                                 maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onTap: () => setState(() => elegida = c),
+                            onTap: () {
+                              if (widget.enviar) {
+                                Navigator.pop(context, c);
+                              } else {
+                                setState(() => elegida = c);
+                              }
+                            },
                           );
                         },
                       ),

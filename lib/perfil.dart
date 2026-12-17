@@ -562,6 +562,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   bool comentarios = true;
   bool recibos = true;
   bool nuevo = true;
+  bool corregido = true;
   bool privados = true;
   bool cargando = true;
   bool fallo = false;
@@ -594,6 +595,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
           .maybeSingle();
       if (fila != null) {
         nuevo = false;
+        corregido = fila['nacimiento_corregido'] as bool? ?? true;
         nombre.text = fila['nombre'] as String;
         nacimiento = DateTime.parse(fila['nacimiento'] as String);
         color = colorDe(fila['color'] as num);
@@ -625,6 +627,44 @@ class _EditarPerfilState extends State<EditarPerfil> {
       initialEntryMode: DatePickerEntryMode.input,
     );
     if (fecha != null && mounted) setState(() => nacimiento = fecha);
+  }
+
+  Future<void> corregirFecha() async {
+    final fecha = await showDatePicker(
+      context: context,
+      initialDate: nacimiento ?? DateTime(2005),
+      firstDate: DateTime(1930),
+      lastDate: DateTime.now(),
+      initialEntryMode: DatePickerEntryMode.input,
+    );
+    if (fecha == null || !mounted) return;
+    final texto = '${fecha.day}/${fecha.month}/${fecha.year}';
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Cambiar tu fecha?'),
+        content: Text('Tu nueva fecha será $texto. Solo puedes corregirla UNA vez, '
+            'y debe seguir en tu mismo grupo de edad (menor de 16, 16-17 o mayor de 18).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Cambiar')),
+        ],
+      ),
+    );
+    if (seguro != true || !mounted) return;
+    try {
+      await db.rpc('corregir_nacimiento',
+          params: {'f': fecha.toIso8601String().substring(0, 10)});
+      if (mounted) {
+        setState(() {
+          nacimiento = fecha;
+          corregido = true;
+        });
+        avisar(context, 'Fecha corregida');
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
   }
 
   Future<void> guardar() async {
@@ -816,6 +856,13 @@ class _EditarPerfilState extends State<EditarPerfil> {
         ),
         Text('Revísala bien, después no se puede cambiar.',
             textAlign: TextAlign.center, style: TextStyle(color: gris)),
+      ] else ...[
+        OutlinedButton(
+          onPressed: corregido ? null : corregirFecha,
+          child: Text(corregido
+              ? 'Fecha de nacimiento ya corregida'
+              : 'Corregir fecha de nacimiento (solo 1 vez)'),
+        ),
       ],
       const SizedBox(height: 16),
       Text('Fondo de tu perfil', style: titulo(18)),

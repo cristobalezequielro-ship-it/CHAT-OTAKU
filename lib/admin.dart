@@ -150,7 +150,7 @@ class _Pendientes extends StatelessWidget {
 
   Future<void> ver(BuildContext context, Map<String, dynamic> f) async {
     try {
-      final direccion = await urlFirmada('medios', f['ruta'] as String);
+      final direccion = await urlFirmada(f['clase'] == 'general' ? 'general' : 'medios', f['ruta'] as String);
       if (context.mounted) {
         abrir<void>(
             context, Visor(direccion: direccion, video: f['tipo'] == 'video'));
@@ -187,7 +187,7 @@ class _Pendientes extends StatelessWidget {
                             fit: BoxFit.contain)
                         : Miniatura(
                             key: ValueKey(f['ruta']),
-                            bucket: 'medios',
+                            bucket: f['clase'] == 'general' ? 'general' : 'medios',
                             ruta: f['ruta'] as String,
                             video: f['tipo'] == 'video'),
                   ),

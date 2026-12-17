@@ -2922,3 +2922,277 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 14: fecha de nacimiento (1 correccion), canciones en privado, fotos en el chat general =====
+alter table public.perfiles add column if not exists nacimiento_corregido boolean not null default false;
+create or replace function public.corregir_nacimiento(f date) returns void
+language plpgsql security definer set search_path = '' as $$
+declare viejo date; hecho boolean; a integer; b integer;
+begin
+  select nacimiento, nacimiento_corregido into viejo, hecho from public.perfiles where id = auth.uid();
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if hecho then raise exception 'Ya corregiste tu fecha una vez'; end if;
+  if f <= date '1920-01-01' or f > current_date - interval '13 years' then
+    raise exception 'Fecha no válida';
+  end if;
+  a := case when viejo <= current_date - interval '18 years' then 2
+            when viejo <= current_date - interval '16 years' then 1 else 0 end;
+  b := case when f <= current_date - interval '18 years' then 2
+            when f <= current_date - interval '16 years' then 1 else 0 end;
+  if a <> b then
+    raise exception 'Solo se puede corregir dentro de tu mismo grupo de edad (menor de 16, 16-17 o mayor de 18)';
+  end if;
+  update public.perfiles set nacimiento = f, nacimiento_corregido = true where id = auth.uid();
+end $$;
+revoke execute on function public.corregir_nacimiento(date) from public;
+grant execute on function public.corregir_nacimiento(date) to authenticated;
+
+-- Canciones elegidas con el buscador, en chats privados
+alter table public.privados drop constraint if exists privados_tipo_check;
+alter table public.privados add constraint privados_tipo_check
+  check (tipo in ('foto', 'video', 'audio', 'musica', 'cancion'));
+create or replace function public.preparar_privado() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; o public.perfiles; r public.privados; razon text; j jsonb;
+begin
+  new.de := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.leido := false;
+  new.par := least(new.de::text, new.para::text) || ':' || greatest(new.de::text, new.para::text);
+  new.texto := trim(coalesce(new.texto, ''));
+  if exists (select 1 from public.suspensiones s where s.usuario = new.de and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  select * into p from public.perfiles where id = new.de;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  select * into o from public.perfiles where id = new.para;
+  if not found or public.bloqueo_entre(new.de, new.para) then
+    raise exception 'No puedes escribirle a esta persona';
+  end if;
+  if not o.privados and not exists (select 1 from public.privados m where m.de = new.para and m.para = new.de) then
+    raise exception 'Esta persona no recibe mensajes privados';
+  end if;
+  if new.tipo = 'musica' and new.archivo is null then
+    if not public.enlace_musica(new.texto) then
+      raise exception 'Ese enlace de música no es válido';
+    end if;
+    new.sticker := null;
+  elsif new.tipo = 'cancion' and new.archivo is null then
+    begin
+      j := new.texto::jsonb;
+    exception when others then
+      raise exception 'Esa canción no es válida';
+    end;
+    if jsonb_typeof(j) <> 'object' or coalesce(j->>'t', '') = '' or char_length(j->>'t') > 120
+       or char_length(coalesce(j->>'a', '')) > 120
+       or (coalesce(j->>'p', '') <> '' and (char_length(j->>'p') > 400 or j->>'p' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
+       or (coalesce(j->>'u', '') <> '' and (char_length(j->>'u') > 400 or j->>'u' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
+       or (coalesce(j->>'e', '') <> '' and (char_length(j->>'e') > 400 or j->>'e' !~* '^https://')) then
+      raise exception 'Esa canción no es válida';
+    end if;
+    new.texto := jsonb_build_object('t', j->>'t', 'a', coalesce(j->>'a', ''), 'p', coalesce(j->>'p', ''),
+      'u', coalesce(j->>'u', ''), 'e', coalesce(j->>'e', ''))::text;
+    new.sticker := null;
+  elsif new.archivo is not null then
+    razon := public.archivos_privado(new.para);
+    if razon <> '' then raise exception '%', razon; end if;
+    if new.tipo is null or not starts_with(new.archivo, new.de::text || '/' || new.para::text || '/') then
+      raise exception 'Archivo no válido';
+    end if;
+    new.texto := '';
+    new.sticker := null;
+  elsif new.sticker is not null then
+    if new.sticker like 'c:%' and greatest(p.nacimiento, o.nacimiento) > current_date - interval '16 years' then
+      raise exception 'En privado, los stickers personalizados son solo entre mayores de 16';
+    end if;
+    new.sticker := public.resolver_sticker(new.sticker, new.de);
+    new.texto := '';
+    new.tipo := null;
+  elsif new.texto = '' then
+    raise exception 'Escribe algo';
+  else
+    new.tipo := null;
+  end if;
+  if exists (select 1 from public.privados m where m.de = new.de and m.creado > now() - interval '700 milliseconds') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  new.marco := p.marco;
+  new.respuesta_nombre := null;
+  new.respuesta_texto := null;
+  if new.respuesta_a is not null then
+    select * into r from public.privados where id = new.respuesta_a and par = new.par and not oculto;
+    if found then
+      new.respuesta_nombre := r.nombre;
+      new.respuesta_texto := case when r.tipo is not null then case when r.tipo in ('musica', 'cancion') then 'Música' else initcap(r.tipo) end
+        when r.sticker is not null then 'Sticker' else left(r.texto, 90) end;
+    else
+      new.respuesta_a := null;
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Fotos en el chat general (las aprueba el admin antes de que todos las vean)
+alter table public.mensajes add column if not exists tipo text check (tipo is null or tipo = 'foto');
+alter table public.mensajes add column if not exists archivo text;
+alter table public.mensajes add column if not exists aprobado boolean not null default true;
+grant insert (tipo, archivo) on public.mensajes to authenticated;
+create or replace function public.preparar_mensaje() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; r public.mensajes;
+begin
+  new.autor := auth.uid();
+  new.creado := now();
+  new.oculto := false;
+  new.texto := trim(coalesce(new.texto, ''));
+  new.aprobado := true;
+  if new.archivo is not null then
+    if new.tipo is distinct from 'foto' or not starts_with(new.archivo, new.autor::text || '/') then
+      raise exception 'Archivo no válido';
+    end if;
+    if exists (select 1 from public.perfiles q where q.id = new.autor
+               and q.nacimiento > current_date - interval '16 years') then
+      raise exception 'Las fotos en el chat general son para mayores de 16';
+    end if;
+    if (select count(*) from public.mensajes m where m.autor = new.autor and m.archivo is not null
+          and m.creado > now() - interval '1 day') >= 5 then
+      raise exception 'Máximo 5 fotos al día en el chat general';
+    end if;
+    new.texto := '';
+    new.sticker := null;
+    new.aprobado := false; -- el admin la revisa antes de que todos la vean
+  else
+    new.tipo := null;
+  end if;
+  if new.archivo is not null then
+    null;
+  elsif new.sticker is not null then
+    new.sticker := public.resolver_sticker(new.sticker, new.autor);
+    new.texto := '';
+  elsif new.texto = '' then
+    raise exception 'Escribe algo';
+  end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = new.autor and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if exists (select 1 from public.mensajes m where m.autor = new.autor and m.creado > now() - interval '1 second') then
+    raise exception 'Vas muy rápido, espera un momento';
+  end if;
+  select * into p from public.perfiles where id = new.autor;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  new.nombre := p.nombre;
+  new.color := p.color;
+  new.foto := p.foto;
+  new.respuesta_nombre := null;
+  new.respuesta_texto := null;
+  if new.respuesta_a is not null then
+    select * into r from public.mensajes where id = new.respuesta_a and not oculto;
+    if found and not public.bloqueo_entre(new.autor, r.autor) then
+      new.respuesta_nombre := r.nombre;
+      new.respuesta_texto := case when r.archivo is not null then 'Foto' when r.sticker is null then left(r.texto, 90) else 'Sticker' end;
+    else
+      new.respuesta_a := null;
+    end if;
+  end if;
+  return new;
+end $$;
+drop policy if exists "leer chat" on public.mensajes;
+create policy "leer chat" on public.mensajes for select to authenticated using (
+  not exists (select 1 from public.bloqueos b
+    where b.quien = (select auth.uid()) and b.bloqueado = mensajes.autor)
+  and (aprobado or autor = (select auth.uid()) or public.soy_admin()));
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('general', 'general', false, 8388608, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+drop policy if exists "subir foto general" on storage.objects;
+create policy "subir foto general" on storage.objects for insert to authenticated
+  with check (bucket_id = 'general' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "ver foto general" on storage.objects;
+create policy "ver foto general" on storage.objects for select to authenticated
+  using (bucket_id = 'general' and (
+    (storage.foldername(name))[1] = (select auth.uid())::text
+    or public.soy_admin()
+    or exists (select 1 from public.mensajes m
+      where m.archivo = storage.objects.name and m.aprobado and not m.oculto)));
+
+create or replace function public.admin_conteo() returns table (pendientes integer, alertas integer)
+language sql stable security definer set search_path = '' as $$
+  select
+    (select count(*)::integer from public.medios where not aprobado)
+      + (select count(*)::integer from public.stickers where not aprobado)
+      + (select count(*)::integer from public.mensajes where not aprobado and archivo is not null),
+    (select count(*)::integer from public.alertas_admin where not visto)
+  where public.soy_admin();
+$$;
+create or replace function public.admin_pendientes()
+returns table (clase text, id bigint, dueno uuid, nombre text, codigo text, tipo text, ruta text, creado timestamptz)
+language sql stable security definer set search_path = '' as $$
+  select 'medio', m.id, m.dueno, p.nombre, p.codigo, m.tipo, m.ruta, m.creado
+  from public.medios m join public.perfiles p on p.id = m.dueno
+  where not m.aprobado and public.soy_admin()
+  union all
+  select 'sticker', s.id, s.dueno, p.nombre, p.codigo, 'sticker', s.ruta, s.creado
+  from public.stickers s join public.perfiles p on p.id = s.dueno
+  where not s.aprobado and public.soy_admin()
+  union all
+  select 'general', g.id, g.autor, p.nombre, p.codigo, 'foto', g.archivo, g.creado
+  from public.mensajes g join public.perfiles p on p.id = g.autor
+  where not g.aprobado and g.archivo is not null and public.soy_admin()
+  order by 8;
+$$;
+create or replace function public.admin_decidir(clase text, i bigint, ok boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  if clase = 'medio' then
+    if ok then update public.medios set aprobado = true where id = i;
+    else delete from public.medios where id = i; end if;
+  elsif clase = 'sticker' then
+    if ok then update public.stickers set aprobado = true where id = i;
+    else delete from public.stickers where id = i; end if;
+  elsif clase = 'general' then
+    if ok then update public.mensajes set aprobado = true where id = i and archivo is not null;
+    else delete from public.mensajes where id = i and not aprobado; end if;
+  end if;
+end $$;
+create or replace function public.mis_privados()
+returns table (otro uuid, nombre text, color bigint, foto text, ultimo text, creado timestamptz, sin_leer integer, racha integer)
+language sql stable security definer set search_path = '' as $$
+  with mios as (
+    select m.*, case when m.de = auth.uid() then m.para else m.de end as con
+    from public.privados m
+    where (m.de = auth.uid() or m.para = auth.uid()) and not public.bloqueo_entre(m.de, m.para)
+      and m.id > coalesce((select b.hasta from public.chats_borrados b
+        where b.usuario = auth.uid() and b.otro = case when m.de = auth.uid() then m.para else m.de end), 0)
+  ),
+  ult as (select distinct on (con) * from mios order by con, id desc),
+  dias as (
+    select con, (mios.creado at time zone 'America/Mexico_City')::date as d
+    from mios group by 1, 2 having count(distinct de) = 2
+  ),
+  grupos as (
+    select con, d, d - (row_number() over (partition by con order by d))::integer as g from dias
+  ),
+  rachas as (
+    select con, count(*)::integer as n from grupos group by con, g
+    having max(d) >= (now() at time zone 'America/Mexico_City')::date - 1
+  )
+  select u.con, p.nombre, p.color, p.foto,
+    case when u.borrado then 'Mensaje eliminado'
+         when u.oculto then 'Mensaje oculto'
+         when u.tipo is not null then case when u.tipo in ('musica', 'cancion') then 'Música' else initcap(u.tipo) end
+         when u.sticker is not null then 'Sticker' else left(u.texto, 120) end,
+    u.creado,
+    (select count(*)::integer from mios x where x.con = u.con and x.para = auth.uid() and not x.leido),
+    coalesce(r.n, 0)
+  from ult u
+  join public.perfiles p on p.id = u.con
+  left join rachas r on r.con = u.con
+  order by u.id desc;
+$$;
+revoke execute on function public.mis_privados() from public;
+grant execute on function public.mis_privados() to authenticated;

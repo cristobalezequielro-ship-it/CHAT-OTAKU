@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -16,6 +17,7 @@ import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'musica.dart';
+import 'notas.dart';
 import 'perfil.dart';
 import 'stickers.dart';
 
@@ -201,13 +203,16 @@ class _ConversacionState extends State<Conversacion>
     }
     setState(() => subiendo = true);
     try {
-      final ruta = '${widget.usuario.id}/${widget.otro}/'
-          '${DateTime.now().millisecondsSinceEpoch}.$extension';
+      final general = !privado && !esGrupo;
+      final ruta = general
+          ? '${widget.usuario.id}/${DateTime.now().millisecondsSinceEpoch}.$extension'
+          : '${widget.usuario.id}/${widget.otro}/'
+              '${DateTime.now().millisecondsSinceEpoch}.$extension';
       if (tipo == 'foto') {
         recientes[ruta] = bytes;
         setState(() => vistaPrevia = bytes);
       }
-      await db.storage.from('privados').uploadBinary(ruta, bytes,
+      await db.storage.from(general ? 'general' : 'privados').uploadBinary(ruta, bytes,
           fileOptions: FileOptions(contentType: clase));
       await insertar({'tipo': tipo, 'archivo': ruta});
     } catch (e) {
@@ -223,8 +228,11 @@ class _ConversacionState extends State<Conversacion>
 
   Future<void> adjuntar() async {
     FocusScope.of(context).unfocus();
-    if (!await sePuedenArchivos() || !mounted) return;
-    final video = await showModalBottomSheet<bool>(
+    final general = !privado && !esGrupo;
+    if (!general && (!await sePuedenArchivos() || !mounted)) return;
+    final video = general
+        ? false
+        : await showModalBottomSheet<bool>(
       context: context,
       builder: (hoja) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -274,6 +282,21 @@ class _ConversacionState extends State<Conversacion>
 
   Future<void> compartirMusica() async {
     FocusScope.of(context).unfocus();
+    if (privado) {
+      final c = await elegirCancion(context);
+      if (c == null || !mounted) return;
+      await insertar({
+        'tipo': 'cancion',
+        'texto': jsonEncode({
+          't': c.titulo,
+          'a': c.artista,
+          'p': c.portada ?? '',
+          'u': c.preview ?? '',
+          'e': c.enlace ?? '',
+        }),
+      });
+      return;
+    }
     final enlace = await pedirEnlaceMusica(context);
     if (enlace == null || enlace.isEmpty || !mounted) return;
     await insertar({'tipo': 'musica', 'texto': enlace});
@@ -552,8 +575,23 @@ class _ConversacionState extends State<Conversacion>
                         style: TextStyle(color: gris, fontSize: 12)),
                   ),
                 if (archivo != null && tipo != null)
-                  ArchivoPrivado(
-                      key: ValueKey(archivo), tipo: tipo, ruta: archivo)
+                  Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ArchivoPrivado(
+                            key: ValueKey(archivo),
+                            tipo: tipo,
+                            ruta: archivo,
+                            bucket: (!privado && !esGrupo) ? 'general' : 'privados'),
+                        if (m['aprobado'] == false)
+                          Text('En revisión: solo tú la ves hasta que se apruebe',
+                              style: TextStyle(
+                                  color: gris,
+                                  fontSize: 11,
+                                  fontStyle: FontStyle.italic)),
+                      ])
+                else if (tipo == 'cancion' && !tapado)
+                  TarjetaCancion(datos: m['texto'] as String)
                 else if (tipo == 'musica' && !tapado)
                   TarjetaMusica(url: m['texto'] as String)
                 else if (sticker != null)
@@ -742,9 +780,9 @@ class _ConversacionState extends State<Conversacion>
                 onPressed: enviando ? null : compartirMusica,
                 icon: Icon(Icons.music_note_outlined, color: gris),
               ),
-            if (privado)
+            if (!esGrupo)
               IconButton(
-                tooltip: 'Foto o video',
+                tooltip: privado ? 'Foto o video' : 'Foto (la revisa un admin)',
                 visualDensity: VisualDensity.compact,
                 onPressed: subiendo ? null : adjuntar,
                 icon: Icon(Icons.add_photo_alternate_outlined, color: gris),
@@ -934,7 +972,9 @@ class _PintorMensaje extends CustomPainter {
 
 /// Foto, video o audio de un privado. No se carga hasta que lo tocas
 class ArchivoPrivado extends StatefulWidget {
-  const ArchivoPrivado({super.key, required this.tipo, required this.ruta});
+  const ArchivoPrivado(
+      {super.key, required this.tipo, required this.ruta, this.bucket = 'privados'});
+  final String bucket;
   final String tipo;
   final String ruta;
 
@@ -968,7 +1008,7 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
     }
     setState(() => cargando = true);
     try {
-      final direccion = await urlFirmada('privados', widget.ruta);
+      final direccion = await urlFirmada(widget.bucket, widget.ruta);
       if (!mounted) return;
       if (widget.tipo == 'audio') {
         final nuevo = VideoPlayerController.networkUrl(Uri.parse(direccion));
@@ -1002,7 +1042,7 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
               height: 240,
               child: Miniatura(
                   key: ValueKey(widget.ruta),
-                  bucket: 'privados',
+                  bucket: widget.bucket,
                   ruta: widget.ruta,
                   video: widget.tipo == 'video'),
             ),

@@ -73,3 +73,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Firma: llave cifrada en firma/llave.jks.enc; solo falta el secreto ANDROID_KEYSTORE_PASSWORD correcto.
 - Hay que pegar todo.sql de nuevo (secciones v12 y v13).
 - v0.1.28: build de prueba para comprobar la firma fija.
+
+
+## v0.1.29
+- todo.sql v14: corregir_nacimiento (1 vez, mismo grupo de edad), tipo 'cancion' en privados (buscador estilo notas), fotos en chat general (bucket 'general', aprobacion admin, solo 16+, 5/dia).
