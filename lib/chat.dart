@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'apoyo.dart';
@@ -148,6 +149,19 @@ class _ChatState extends State<Chat> {
             onChanged: (v) {
               Navigator.pop(hoja);
               ponerLigero(v);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.share),
+            title: const Text('Compartir la app'),
+            subtitle: const Text('Copia el link de descarga para mandarlo'),
+            onTap: () async {
+              Navigator.pop(hoja);
+              await Clipboard.setData(const ClipboardData(
+                  text: 'Descarga Chat Otaku, el chat para otakus: '
+                      'https://github.com/cristobalezequielro-ship-it/CHAT-OTAKU/releases/latest'));
+              if (!context.mounted) return;
+              avisar(context, 'Link copiado. Pégalo en WhatsApp o donde quieras');
             },
           ),
           ListTile(
