@@ -72,3 +72,4 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Notas de música ahora en el perfil (chip pequeño sobre el avatar, lib/notas.dart), con buscador de canciones del catálogo público de Apple (iTunes Search API, preview de 30 s con video_player) — sin pegar enlaces. SQL: `poner_nota(t, ti, ar, po, pr, en)`, `nota_de(u)`.
 - Firma: llave cifrada en firma/llave.jks.enc; solo falta el secreto ANDROID_KEYSTORE_PASSWORD correcto.
 - Hay que pegar todo.sql de nuevo (secciones v12 y v13).
+- v0.1.28: build de prueba para comprobar la firma fija.
