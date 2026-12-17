@@ -95,3 +95,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.36
 - todo.sql v17: juego 'atrapa', enviar_monedas(codigo, n) (1-50, max 50/dia). mundo.dart: JuegoAtrapa, selector de juego, boton regalar monedas. Pendiente: tienda mensual de estilos con monedas gratis, cuidar mascota, mas juegos.
+
+## v0.1.37
+- Pestana 'Juegos' (3a pagina del PageView en chat.dart: General, Privados, Juegos) = PantallaMundo(incrustado: true).

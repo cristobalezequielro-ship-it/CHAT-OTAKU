@@ -296,7 +296,7 @@ class _ChatState extends State<Chat> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: barra(
-        pagina == 0 ? 'Chat general' : 'Privados',
+        pagina == 0 ? 'Chat general' : (pagina == 1 ? 'Privados' : 'Juegos'),
         logo: const LogoTribal(lado: 40),
         acciones: [
           IconButton(
@@ -322,7 +322,11 @@ class _ChatState extends State<Chat> {
           preferredSize: const Size.fromHeight(52),
           child: Column(children: [
             const Separador(),
-            Row(children: [pestana(0, 'General'), pestana(1, 'Privados')]),
+            Row(children: [
+              pestana(0, 'General'),
+              pestana(1, 'Privados'),
+              pestana(2, 'Juegos'),
+            ]),
           ]),
         ),
       ),
@@ -335,6 +339,7 @@ class _ChatState extends State<Chat> {
         children: [
           Conversacion(usuario: widget.usuario),
           ListaPrivados(usuario: widget.usuario),
+          const PantallaMundo(incrustado: true),
         ],
       ),
     );

@@ -220,7 +220,8 @@ class _PintorMascota extends CustomPainter {
 
 /// Pantalla del mundo: monedas gratis, mascotas, huevos y juegos
 class PantallaMundo extends StatefulWidget {
-  const PantallaMundo({super.key});
+  const PantallaMundo({super.key, this.incrustado = false});
+  final bool incrustado;
 
   @override
   State<PantallaMundo> createState() => _PantallaMundoState();
@@ -375,11 +376,9 @@ class _PantallaMundoState extends State<PantallaMundo> {
   @override
   Widget build(BuildContext context) {
     final comunes = _especies.entries.where((e) => e.value.rareza == 'comun');
-    return Scaffold(
-      appBar: barra('Mundo'),
-      body: cargando
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
+    final cuerpo = cargando
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
               onRefresh: cargar,
               child: ListView(padding: const EdgeInsets.all(16), children: [
                 tarjeta([
@@ -533,8 +532,9 @@ class _PantallaMundoState extends State<PantallaMundo> {
                         style: TextStyle(color: morado)),
                 ]),
               ]),
-            ),
-    );
+            );
+    if (widget.incrustado) return cuerpo;
+    return Scaffold(appBar: barra('Mundo'), body: cuerpo);
   }
 }
 
