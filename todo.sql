@@ -1670,9 +1670,7 @@ language sql immutable set search_path = '' as $$
   select char_length(coalesce(t, '')) <= 300 and coalesce(t, '') ~* '^https://(open\.spotify\.com|spotify\.link|music\.youtube\.com|www\.youtube\.com|youtube\.com|m\.youtube\.com|youtu\.be|music\.apple\.com|soundcloud\.com|on\.soundcloud\.com|www\.deezer\.com|deezer\.page\.link)/[^[:space:]]+$';
 $$;
 do $$ begin
-  alter table public.privados drop constraint if exists privados_tipo_check;
-  alter table public.privados add constraint privados_tipo_check
-    check (tipo in ('foto', 'video', 'audio', 'musica'));
+  alter table public.privados drop constraint if exists privados_tipo_check; -- la lista final esta en la version 14
 end $$;
 create or replace function public.preparar_privado() returns trigger
 language plpgsql security definer set search_path = '' as $$
