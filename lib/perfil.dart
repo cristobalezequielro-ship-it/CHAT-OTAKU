@@ -743,7 +743,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
     final ruta = '${widget.usuario.id}/'
         '$columna${DateTime.now().millisecondsSinceEpoch}.png';
     await db.storage.from('fotos').uploadBinary(ruta, recorte,
-        fileOptions: const FileOptions(contentType: 'image/png'));
+        fileOptions: const FileOptions(
+            contentType: 'image/png', cacheControl: '31536000'));
     await db
         .from('perfiles')
         .update({columna: ruta}).eq('id', widget.usuario.id);

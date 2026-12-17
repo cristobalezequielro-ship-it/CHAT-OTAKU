@@ -89,3 +89,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.33
 - Supabase 'Salida en cache' paso 100% del plan gratis: las fotos publicas se bajaban de nuevo cada vez. Ahora cached_network_image (cache en disco) en avatares, fondo de perfil y stickers.
+
+## v0.1.34
+- cacheControl 1 año al subir fotos de perfil/grupo/stickers. bot/ (revisar.py): corre en la PC del usuario con service key en bot/.env (gitignored); aprueba solo imagenes claramente limpias (Falconsai nsfw), lo dudoso queda para el admin; nunca borra.

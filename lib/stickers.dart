@@ -122,8 +122,9 @@ class _PanelStickersState extends State<PanelStickers> {
             '${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
         final bodega = db.storage.from('stickers');
         await bodega.uploadBinary(ruta, await imagen.readAsBytes(),
-            fileOptions:
-                FileOptions(contentType: png ? 'image/png' : 'image/jpeg'));
+            fileOptions: FileOptions(
+                contentType: png ? 'image/png' : 'image/jpeg',
+                cacheControl: '31536000'));
         await db.from('stickers').insert({'ruta': ruta});
         if (mounted) {
           avisar(context, 'Listo. Podrás usarlo cuando lo aprueben');
