@@ -235,6 +235,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
   Map<String, dynamic>? miPuesto;
   bool cargando = true;
   bool ocupado = false;
+  String juego = 'saltador';
 
   @override
   void initState() {
@@ -252,8 +253,8 @@ class _PantallaMundoState extends State<PantallaMundo> {
           .maybeSingle();
       final m = await db.from('mascotas_dueno').select('especie') as List;
       final t = await db
-          .rpc('top_semanal', params: {'j': 'saltador', 'lim': 10}) as List;
-      final yo = await db.rpc('mi_puesto', params: {'j': 'saltador'}) as List;
+          .rpc('top_semanal', params: {'j': juego, 'lim': 10}) as List;
+      final yo = await db.rpc('mi_puesto', params: {'j': juego}) as List;
       if (!mounted) return;
       setState(() {
         monedas = (p?['monedas'] as num?)?.toInt() ?? 0;
@@ -321,8 +322,44 @@ class _PantallaMundoState extends State<PantallaMundo> {
         );
       });
 
+  Future<void> regalar() async {
+    final id = TextEditingController();
+    final n = TextEditingController(text: '10');
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Regalar monedas'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: id,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              decoration: const InputDecoration(labelText: 'ID de 8 números')),
+          TextField(
+              controller: n,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Monedas (1 a 50, máx. 50 al día)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Mandar')),
+        ],
+      ),
+    );
+    final c = id.text.trim();
+    final cantidad = int.tryParse(n.text.trim()) ?? 0;
+    id.dispose();
+    n.dispose();
+    if (seguir != true) return;
+    await hacer(() async {
+      final nombre = await db.rpc('enviar_monedas', params: {'c': c, 'n': cantidad}) as String;
+      if (mounted) avisar(context, 'Le mandaste $cantidad monedas a $nombre');
+    });
+  }
+
   Future<void> jugar() async {
-    await abrir<void>(context, const JuegoSaltador());
+    await abrir<void>(context,
+        juego == 'atrapa' ? const JuegoAtrapa() : const JuegoSaltador());
     await cargar();
   }
 
@@ -356,6 +393,11 @@ class _PantallaMundoState extends State<PantallaMundo> {
                       child: Text(hoyReclamado ? 'Vuelve mañana' : 'Reclamar hoy'),
                     ),
                   ]),
+                  TextButton.icon(
+                    onPressed: ocupado ? null : regalar,
+                    icon: const Icon(Icons.card_giftcard),
+                    label: const Text('Regalar monedas a alguien'),
+                  ),
                   Text('Las monedas son gratis: entra cada día (más días seguidos = más monedas) y juega.',
                       style: TextStyle(color: gris, fontSize: 12)),
                 ]),
@@ -433,14 +475,30 @@ class _PantallaMundoState extends State<PantallaMundo> {
                 tarjeta([
                   Text('Juegos', style: titulo(18)),
                   const SizedBox(height: 6),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'saltador', label: Text('Saltador')),
+                      ButtonSegment(value: 'atrapa', label: Text('Atrapa')),
+                    ],
+                    selected: {juego},
+                    onSelectionChanged: (v) {
+                      setState(() => juego = v.first);
+                      cargar();
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   Row(children: [
                     if (puesta != null) Mascota(puesta!, lado: 56),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Saltador', style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
-                        Text('Salta los obstáculos con tu mascota. Toca la pantalla para saltar. '
-                            '1 moneda cada 100 puntos (máx. 60 al día).',
+                        Text(juego == 'atrapa' ? 'Atrapa' : 'Saltador',
+                            style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
+                        Text(
+                            (juego == 'atrapa'
+                                    ? 'Mueve a tu mascota con el dedo y atrapa las frutas. Esquiva las bombas (3 vidas). '
+                                    : 'Salta los obstáculos con tu mascota. Toca la pantalla para saltar. ') +
+                                '1 moneda cada 100 puntos (máx. 60 al día).',
                             style: TextStyle(color: gris, fontSize: 12)),
                       ]),
                     ),
@@ -764,4 +822,252 @@ class _MascotaPerfilState extends State<MascotaPerfil> {
     if (e == null) return const SizedBox.shrink();
     return Mascota(e, lado: 64);
   }
+}
+
+// ---------------------------------------------------------------------------
+
+class _Cosa {
+  _Cosa(this.x, this.y, this.bomba, this.tono);
+  double x, y;
+  final bool bomba;
+  final Color tono;
+}
+
+/// Juego de atrapar frutas moviendo la mascota con el dedo
+class JuegoAtrapa extends StatefulWidget {
+  const JuegoAtrapa({super.key});
+
+  @override
+  State<JuegoAtrapa> createState() => _JuegoAtrapaState();
+}
+
+class _JuegoAtrapaState extends State<JuegoAtrapa>
+    with SingleTickerProviderStateMixin {
+  late final Ticker reloj;
+  final azar = Random();
+  final cosas = <_Cosa>[];
+  Duration anterior = Duration.zero;
+  String especie = 'gatito';
+  int? partida;
+  double x = 180;
+  double tiempo = 0;
+  double hastaNueva = 0;
+  int atrapadas = 0;
+  int vidas = 3;
+  int puntos = 0;
+  bool jugando = false;
+  bool terminado = false;
+  bool enviando = false;
+  int? aceptados;
+  Size area = const Size(360, 600);
+  final tick = ValueNotifier<int>(0);
+
+  static const lado = 56.0;
+  static const colores = [Color(0xFFFF5C5C), Color(0xFFFFC53D), Color(0xFF6BE08C), Color(0xFFB57BFF)];
+
+  @override
+  void initState() {
+    super.initState();
+    reloj = createTicker(paso);
+    () async {
+      try {
+        final p = await db
+            .from('perfiles')
+            .select('mascota')
+            .eq('id', db.auth.currentUser!.id)
+            .maybeSingle();
+        if (mounted) setState(() => especie = (p?['mascota'] as String?) ?? 'gatito');
+      } catch (_) {}
+    }();
+  }
+
+  @override
+  void dispose() {
+    reloj.dispose();
+    tick.dispose();
+    super.dispose();
+  }
+
+  Future<void> empezar() async {
+    if (enviando) return;
+    setState(() => enviando = true);
+    try {
+      partida = await db.rpc('iniciar_partida', params: {'j': 'atrapa'}) as int;
+    } catch (e) {
+      if (mounted) {
+        avisar(context, textoError(e));
+        setState(() => enviando = false);
+      }
+      return;
+    }
+    cosas.clear();
+    x = area.width / 2;
+    tiempo = 0;
+    hastaNueva = 0.8;
+    atrapadas = 0;
+    vidas = 3;
+    puntos = 0;
+    aceptados = null;
+    anterior = Duration.zero;
+    if (!mounted) return;
+    setState(() {
+      jugando = true;
+      terminado = false;
+      enviando = false;
+    });
+    reloj.start();
+  }
+
+  void paso(Duration t) {
+    final dt = anterior == Duration.zero
+        ? 0.016
+        : min((t - anterior).inMicroseconds / 1e6, 0.05);
+    anterior = t;
+    tiempo += dt;
+    final double velocidad = min(180 + tiempo * 5, 420.0);
+    hastaNueva -= dt;
+    if (hastaNueva <= 0) {
+      final bomba = azar.nextDouble() < 0.25;
+      cosas.add(_Cosa(20 + azar.nextDouble() * (area.width - 40), -20, bomba,
+          colores[azar.nextInt(colores.length)]));
+      hastaNueva = max(0.9 - tiempo * 0.01, 0.45).toDouble();
+    }
+    final piso = area.height * 0.82;
+    for (final c in cosas) {
+      c.y += velocidad * dt;
+    }
+    for (final c in List<_Cosa>.from(cosas)) {
+      final dentro = (c.x - x).abs() < lado * 0.55 && c.y > piso - lado && c.y < piso + 10;
+      if (dentro) {
+        cosas.remove(c);
+        if (c.bomba) {
+          vidas--;
+        } else {
+          atrapadas++;
+        }
+      } else if (c.y > area.height + 20) {
+        cosas.remove(c);
+      }
+    }
+    puntos = atrapadas * 10;
+    tick.value++;
+    if (vidas <= 0) terminar();
+  }
+
+  Future<void> terminar() async {
+    reloj.stop();
+    jugando = false;
+    terminado = true;
+    if (mounted) setState(() => enviando = true);
+    try {
+      aceptados = await db.rpc('terminar_partida',
+          params: {'p': partida, 'pts': puntos}) as int;
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => enviando = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: barra('Atrapa'),
+      body: LayoutBuilder(builder: (context, caja) {
+        area = Size(caja.maxWidth, caja.maxHeight);
+        final piso = caja.maxHeight * 0.82;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (d) {
+            if (!jugando) return;
+            x = (x + d.delta.dx).clamp(lado / 2, area.width - lado / 2).toDouble();
+          },
+          onTapDown: (d) {
+            if (jugando) {
+              x = d.localPosition.dx.clamp(lado / 2, area.width - lado / 2).toDouble();
+            }
+          },
+          child: Stack(children: [
+            Positioned.fill(
+              child: ValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (_, __, ___) => CustomPaint(painter: _PintorAtrapa(cosas)),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              child: ValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (_, __, ___) => Transform.translate(
+                  offset: Offset(x - lado / 2, piso - lado + 10),
+                  child: Mascota(especie, lado: lado, animada: false),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 14,
+              left: 16,
+              right: 16,
+              child: ValueListenableBuilder<int>(
+                valueListenable: tick,
+                builder: (_, __, ___) => Row(children: [
+                  Text('♥' * vidas, style: const TextStyle(color: Color(0xFFFF5C7A), fontSize: 24)),
+                  const Spacer(),
+                  Text('$puntos', style: titulo(32)),
+                ]),
+              ),
+            ),
+            if (!jugando)
+              Center(
+                child: Card(
+                  color: tema.carta,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (terminado) ...[
+                        Text('Fin del juego', style: titulo(22)),
+                        Text('$puntos puntos', style: TextStyle(color: plata, fontSize: 18)),
+                        if (aceptados == 0)
+                          Text('Ese puntaje no se pudo validar',
+                              style: TextStyle(color: gris, fontSize: 12)),
+                      ] else ...[
+                        Text('Arrastra para moverte', style: titulo(20)),
+                        Text('Atrapa frutas, esquiva bombas',
+                            style: TextStyle(color: gris, fontSize: 12)),
+                      ],
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: enviando ? null : empezar,
+                        child: Text(terminado ? 'Jugar otra vez' : 'Empezar'),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        );
+      }),
+    );
+  }
+}
+
+class _PintorAtrapa extends CustomPainter {
+  _PintorAtrapa(this.cosas);
+  final List<_Cosa> cosas;
+
+  @override
+  void paint(Canvas c, Size s) {
+    for (final o in cosas) {
+      if (o.bomba) {
+        c.drawCircle(Offset(o.x, o.y), 15, Paint()..color = const Color(0xFF222222));
+        c.drawCircle(Offset(o.x + 7, o.y - 14), 3, Paint()..color = const Color(0xFFFF8A33));
+      } else {
+        c.drawCircle(Offset(o.x, o.y), 14, Paint()..color = o.tono);
+        c.drawCircle(Offset(o.x - 4, o.y - 4), 4, Paint()..color = const Color(0x66FFFFFF));
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorAtrapa old) => true;
 }

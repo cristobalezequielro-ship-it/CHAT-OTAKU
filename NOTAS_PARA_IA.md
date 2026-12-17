@@ -92,3 +92,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.34
 - cacheControl 1 año al subir fotos de perfil/grupo/stickers. bot/ (revisar.py): corre en la PC del usuario con service key en bot/.env (gitignored); aprueba solo imagenes claramente limpias (Falconsai nsfw), lo dudoso queda para el admin; nunca borra.
+
+## v0.1.36
+- todo.sql v17: juego 'atrapa', enviar_monedas(codigo, n) (1-50, max 50/dia). mundo.dart: JuegoAtrapa, selector de juego, boton regalar monedas. Pendiente: tienda mensual de estilos con monedas gratis, cuidar mascota, mas juegos.

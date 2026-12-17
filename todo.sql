@@ -3433,3 +3433,47 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 17: segundo juego (Atrapa) y regalar monedas =====
+insert into public.juegos (clave, nombre, puntos_por_segundo, max_segundos) values
+  ('atrapa', 'Atrapa', 30, 900)
+on conflict do nothing;
+
+create table if not exists public.regalos_monedas (
+  id bigint generated always as identity primary key,
+  de uuid not null references auth.users on delete cascade,
+  para uuid not null references auth.users on delete cascade,
+  cantidad integer not null check (cantidad > 0),
+  creado timestamptz not null default now()
+);
+create index if not exists regalos_monedas_de_idx on public.regalos_monedas (de, creado);
+alter table public.regalos_monedas enable row level security;
+revoke all on public.regalos_monedas from authenticated;
+
+-- Regalar monedas gratis a alguien por su ID de 8 numeros (max 50 al dia, minimo te quedan 0)
+create or replace function public.enviar_monedas(c text, n integer) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u public.perfiles; hoy integer;
+begin
+  if n is null or n < 1 or n > 50 then raise exception 'Puedes mandar de 1 a 50 monedas'; end if;
+  select * into u from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if u.id = auth.uid() then raise exception 'No puedes mandarte monedas a ti'; end if;
+  if public.bloqueo_entre(auth.uid(), u.id) then raise exception 'No se puede mandar a esa persona'; end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = auth.uid() and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  perform 1 from public.perfiles where id = auth.uid() for update;
+  select coalesce(sum(cantidad), 0) into hoy from public.regalos_monedas
+    where de = auth.uid() and creado > now() - interval '1 day';
+  if hoy + n > 50 then raise exception 'Solo puedes regalar 50 monedas al día (hoy llevas %)', hoy; end if;
+  if (select monedas from public.perfiles where id = auth.uid()) < n then
+    raise exception 'No tienes suficientes monedas';
+  end if;
+  update public.perfiles set monedas = monedas - n where id = auth.uid();
+  update public.perfiles set monedas = monedas + n where id = u.id;
+  insert into public.regalos_monedas (de, para, cantidad) values (auth.uid(), u.id, n);
+  return u.nombre;
+end $$;
+revoke execute on function public.enviar_monedas(text, integer) from public;
+grant execute on function public.enviar_monedas(text, integer) to authenticated;
