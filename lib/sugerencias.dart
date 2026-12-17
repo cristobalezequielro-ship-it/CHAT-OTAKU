@@ -57,6 +57,10 @@ class _PantallaSugerenciasState extends State<PantallaSugerencias> {
                 value: 'bug',
                 icon: Icon(Icons.bug_report_outlined),
                 label: Text('Bug')),
+            ButtonSegment(
+                value: 'derechos',
+                icon: Icon(Icons.copyright),
+                label: Text('Derechos')),
           ],
           selected: {tipo},
           onSelectionChanged: (s) => setState(() => tipo = s.first),
@@ -70,7 +74,9 @@ class _PantallaSugerenciasState extends State<PantallaSugerencias> {
           decoration: InputDecoration(
             hintText: tipo == 'bug'
                 ? 'Cuéntanos qué pasó y en qué pantalla (por ejemplo: al abrir mi perfil se queda cargando)'
-                : 'Cuéntanos qué te gustaría que tuviera la app',
+                : (tipo == 'derechos'
+                    ? 'Reporte de derechos de autor: di qué contenido es (sticker, foto, canción), quién lo subió si lo sabes, y qué obra tuya o de quién es'
+                    : 'Cuéntanos qué te gustaría que tuviera la app'),
             border: const OutlineInputBorder(),
           ),
         ),

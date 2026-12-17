@@ -1,0 +1,53 @@
+name: Crear AAB para Google Play
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Preparar Android
+        run: |
+          flutter create --platforms=android --org com.chatotaku --project-name chat_otaku .
+          rm -rf test
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          s = s.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application', 1)
+          s = s.replace('</activity>', '''    <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW"/>
+                          <category android:name="android.intent.category.DEFAULT"/>
+                          <category android:name="android.intent.category.BROWSABLE"/>
+                          <data android:scheme="com.chatotaku.app" android:host="login"/>
+                      </intent-filter>
+                  </activity>''', 1)
+          assert 'flutter_deeplinking_enabled' in s and 'com.chatotaku.app' in s
+          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Otaku"')
+          open(p, 'w').write(s)
+          PY
+          cp -r icono/mipmap-* android/app/src/main/res/
+      - run: flutter pub get
+      - run: flutter build appbundle --release --dart-define=VERSION=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
+      - name: Firmar con la llave de subida
+        env:
+          CLAVE_ALMACEN: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firma/llave.jks.enc -out "$RUNNER_TEMP/llave.jks" -pass env:CLAVE_ALMACEN
+          jarsigner -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -keypass:env CLAVE_ALMACEN build/app/outputs/bundle/release/app-release.aab chatotaku
+          jarsigner -verify build/app/outputs/bundle/release/app-release.aab | head -2
+          rm -f "$RUNNER_TEMP/llave.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chat-otaku-play-aab
+          path: build/app/outputs/bundle/release/app-release.aab

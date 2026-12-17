@@ -98,3 +98,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.37
 - Pestana 'Juegos' (3a pagina del PageView en chat.dart: General, Privados, Juegos) = PantallaMundo(incrustado: true).
+
+## v0.1.38 (Play)
+- todo.sql v18: borrar_mi_cuenta, sugerencias tipo 'derechos', 7 animales nuevos, juego 'parejas'. lib/cuenta.dart (borrar cuenta, enlaces privacidad/reglas), JuegoParejas, mas mascotas dibujadas.
+- docs/ (privacidad, reglas, borrar-cuenta) para GitHub Pages: reemplazar CORREO_DE_CONTACTO. .github/workflows/play.yml (manual): AAB firmado con la llave de subida, artifact 'chat-otaku-play-aab'.

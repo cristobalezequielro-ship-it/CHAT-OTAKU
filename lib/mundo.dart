@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -22,7 +23,19 @@ const _especies = {
   'fantasma': _Especie('Fantasma', 'rara', Color(0xFFE8F4FF)),
   'dragon': _Especie('Dragón', 'epica', Color(0xFFE5393F)),
   'robot': _Especie('Robot', 'epica', Color(0xFF9AA7B8)),
+  'rana': _Especie('Rana', 'comun', Color(0xFF4CAF50)),
+  'pollito': _Especie('Pollito', 'comun', Color(0xFFFFE066)),
+  'panda': _Especie('Panda', 'rara', Color(0xFFF4F4F4)),
+  'pinguino': _Especie('Pingüino', 'rara', Color(0xFF37474F)),
+  'buho': _Especie('Búho', 'rara', Color(0xFFA9794B)),
+  'unicornio': _Especie('Unicornio', 'epica', Color(0xFFFFEAF6)),
+  'lobo': _Especie('Lobo', 'epica', Color(0xFF8E99A8)),
 };
+
+String nombresDe(String rareza) => _especies.values
+    .where((e) => e.rareza == rareza)
+    .map((e) => e.nombre)
+    .join(', ');
 
 String _rareza(String r) =>
     r == 'comun' ? 'Común' : (r == 'rara' ? 'Rara' : 'Épica');
@@ -89,6 +102,8 @@ class _PintorMascota extends CustomPainter {
     switch (especie) {
       case 'gatito':
       case 'zorro':
+      case 'lobo':
+      case 'buho':
         for (final lado in [-1, 1]) {
           final p = Path()
             ..moveTo(centro.dx + lado * r * 0.25, centro.dy - r * 0.8)
@@ -122,6 +137,33 @@ class _PintorMascota extends CustomPainter {
             ..lineTo(centro.dx + lado * r * 0.8, centro.dy - r * 0.7)
             ..close();
           c.drawPath(cuerno, Paint()..color = const Color(0xFFFFE08A));
+        }
+        break;
+      case 'panda':
+        for (final lado in [-1, 1]) {
+          c.drawCircle(Offset(centro.dx + lado * r * 0.78, centro.dy - r * 0.78), r * 0.32, negro);
+        }
+        break;
+      case 'unicornio':
+        final cuerno = Path()
+          ..moveTo(centro.dx - r * 0.16, centro.dy - r * 0.85)
+          ..lineTo(centro.dx, centro.dy - r * 1.75)
+          ..lineTo(centro.dx + r * 0.16, centro.dy - r * 0.85)
+          ..close();
+        c.drawPath(cuerno, Paint()..color = const Color(0xFFFFD84D));
+        c.drawCircle(Offset(centro.dx - r * 0.95, centro.dy - r * 0.1), r * 0.4,
+            Paint()..color = const Color(0xFFFF9ACB));
+        c.drawCircle(Offset(centro.dx - r * 0.85, centro.dy + r * 0.4), r * 0.3,
+            Paint()..color = const Color(0xFF9AD7FF));
+        break;
+      case 'pinguino':
+        for (final lado in [-1, 1]) {
+          c.drawOval(
+              Rect.fromCenter(
+                  center: Offset(centro.dx + lado * r * 1.0, centro.dy + r * 0.2),
+                  width: r * 0.5,
+                  height: r * 1.1),
+              oscuro);
         }
         break;
       case 'robot':
@@ -183,10 +225,41 @@ class _PintorMascota extends CustomPainter {
           blanco);
     }
 
+    if (especie == 'panda') {
+      for (final lado in [-1, 1]) {
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(centro.dx + lado * r * 0.42, centro.dy - r * 0.05),
+                width: r * 0.55,
+                height: r * 0.7),
+            negro);
+      }
+    } else if (especie == 'pinguino') {
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(centro.dx, centro.dy + r * 0.3), width: r * 1.5, height: r * 1.3),
+          blanco);
+      for (final lado in [-1, 1]) {
+        c.drawCircle(Offset(centro.dx + lado * r * 0.42, centro.dy - r * 0.05), r * 0.3, blanco);
+      }
+    } else if (especie == 'buho') {
+      for (final lado in [-1, 1]) {
+        c.drawCircle(Offset(centro.dx + lado * r * 0.42, centro.dy - r * 0.05), r * 0.36,
+            Paint()..color = const Color(0xFFFFF3D6));
+      }
+    }
+
     // cara
     final oy = centro.dy - r * 0.05;
     final ox = r * 0.42;
-    if (especie == 'robot') {
+    if (especie == 'rana') {
+      for (final lado in [-1, 1]) {
+        final o = Offset(centro.dx + lado * r * 0.55, centro.dy - r * 0.85);
+        c.drawCircle(o, r * 0.3, cuerpo);
+        c.drawCircle(o, r * 0.24, blanco);
+        c.drawCircle(o, r * 0.12, negro);
+      }
+    } else if (especie == 'robot') {
       for (final lado in [-1, 1]) {
         c.drawRect(
             Rect.fromCenter(center: Offset(centro.dx + lado * ox, oy), width: r * 0.32, height: r * 0.32),
@@ -208,6 +281,14 @@ class _PintorMascota extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = l * 0.025
           ..strokeCap = StrokeCap.round);
+    if (especie == 'pollito' || especie == 'pinguino') {
+      final pico = Path()
+        ..moveTo(centro.dx - r * 0.2, oy + r * 0.25)
+        ..lineTo(centro.dx + r * 0.2, oy + r * 0.25)
+        ..lineTo(centro.dx, oy + r * 0.55)
+        ..close();
+      c.drawPath(pico, Paint()..color = const Color(0xFFFF9F1C));
+    }
     c.drawCircle(Offset(centro.dx - r * 0.75, oy + r * 0.3), r * 0.13, Paint()..color = const Color(0x44FF4D6A));
     c.drawCircle(Offset(centro.dx + r * 0.75, oy + r * 0.3), r * 0.13, Paint()..color = const Color(0x44FF4D6A));
   }
@@ -360,7 +441,9 @@ class _PantallaMundoState extends State<PantallaMundo> {
 
   Future<void> jugar() async {
     await abrir<void>(context,
-        juego == 'atrapa' ? const JuegoAtrapa() : const JuegoSaltador());
+        juego == 'atrapa'
+            ? const JuegoAtrapa()
+            : (juego == 'parejas' ? const JuegoParejas() : const JuegoSaltador()));
     await cargar();
   }
 
@@ -406,7 +489,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
                   if (mias.isEmpty) ...[
                     Text('Elige tu primera mascota gratis:', style: TextStyle(color: gris)),
                     const SizedBox(height: 8),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                    Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 10, runSpacing: 10, children: [
                       for (final e in comunes)
                         GestureDetector(
                           onTap: ocupado
@@ -459,9 +542,9 @@ class _PantallaMundoState extends State<PantallaMundo> {
                   const SizedBox(height: 6),
                   Text(
                       'Cuesta 100 monedas. Probabilidades:\n'
-                      '• Común 70% (Gatito, Conejo, Slime)\n'
-                      '• Rara 25% (Zorro, Pulpo, Fantasma)\n'
-                      '• Épica 5% (Dragón, Robot)\n'
+                      '• Común 70% (${nombresDe('comun')})\n'
+                      '• Rara 25% (${nombresDe('rara')})\n'
+                      '• Épica 5% (${nombresDe('epica')})\n'
                       'Si te sale una que ya tienes, te regresamos 40 monedas.',
                       style: TextStyle(color: gris, fontSize: 13)),
                   const SizedBox(height: 10),
@@ -478,6 +561,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
                     segments: const [
                       ButtonSegment(value: 'saltador', label: Text('Saltador')),
                       ButtonSegment(value: 'atrapa', label: Text('Atrapa')),
+                      ButtonSegment(value: 'parejas', label: Text('Parejas')),
                     ],
                     selected: {juego},
                     onSelectionChanged: (v) {
@@ -491,12 +575,17 @@ class _PantallaMundoState extends State<PantallaMundo> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(juego == 'atrapa' ? 'Atrapa' : 'Saltador',
+                        Text(
+                            juego == 'atrapa'
+                                ? 'Atrapa'
+                                : (juego == 'parejas' ? 'Parejas' : 'Saltador'),
                             style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
                         Text(
                             (juego == 'atrapa'
                                     ? 'Mueve a tu mascota con el dedo y atrapa las frutas. Esquiva las bombas (3 vidas). '
-                                    : 'Salta los obstáculos con tu mascota. Toca la pantalla para saltar. ') +
+                                    : (juego == 'parejas'
+                                        ? 'Encuentra las 6 parejas de animales lo más rápido que puedas, con pocos errores. '
+                                        : 'Salta los obstáculos con tu mascota. Toca la pantalla para saltar. ')) +
                                 '1 moneda cada 100 puntos (máx. 60 al día).',
                             style: TextStyle(color: gris, fontSize: 12)),
                       ]),
@@ -1070,4 +1159,179 @@ class _PintorAtrapa extends CustomPainter {
 
   @override
   bool shouldRepaint(_PintorAtrapa old) => true;
+}
+
+// ---------------------------------------------------------------------------
+
+/// Juego de memoria: encuentra las 6 parejas de animales
+class JuegoParejas extends StatefulWidget {
+  const JuegoParejas({super.key});
+
+  @override
+  State<JuegoParejas> createState() => _JuegoParejasState();
+}
+
+class _JuegoParejasState extends State<JuegoParejas> {
+  final azar = Random();
+  List<String> cartas = [];
+  final volteadas = <int>{};
+  final encontradas = <int>{};
+  final reloj = Stopwatch();
+  Timer? latido;
+  int? partida;
+  int fallos = 0;
+  int puntos = 0;
+  int? aceptados;
+  bool jugando = false;
+  bool terminado = false;
+  bool enviando = false;
+  bool esperando = false;
+
+  @override
+  void dispose() {
+    latido?.cancel();
+    super.dispose();
+  }
+
+  Future<void> empezar() async {
+    if (enviando) return;
+    setState(() => enviando = true);
+    try {
+      partida = await db.rpc('iniciar_partida', params: {'j': 'parejas'}) as int;
+    } catch (e) {
+      if (mounted) {
+        avisar(context, textoError(e));
+        setState(() => enviando = false);
+      }
+      return;
+    }
+    final elegidos = _especies.keys.toList()..shuffle(azar);
+    cartas = [...elegidos.take(6), ...elegidos.take(6)]..shuffle(azar);
+    volteadas.clear();
+    encontradas.clear();
+    fallos = 0;
+    puntos = 0;
+    aceptados = null;
+    reloj
+      ..reset()
+      ..start();
+    latido?.cancel();
+    latido = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    if (!mounted) return;
+    setState(() {
+      jugando = true;
+      terminado = false;
+      enviando = false;
+    });
+  }
+
+  Future<void> tocar(int i) async {
+    if (!jugando || esperando || volteadas.contains(i) || encontradas.contains(i)) return;
+    setState(() => volteadas.add(i));
+    if (volteadas.length < 2) return;
+    final dos = volteadas.toList();
+    if (cartas[dos[0]] == cartas[dos[1]]) {
+      setState(() {
+        encontradas.addAll(dos);
+        volteadas.clear();
+      });
+      if (encontradas.length == cartas.length) await terminar();
+    } else {
+      esperando = true;
+      fallos++;
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
+      setState(() {
+        volteadas.clear();
+        esperando = false;
+      });
+    }
+  }
+
+  Future<void> terminar() async {
+    reloj.stop();
+    latido?.cancel();
+    final seg = reloj.elapsed.inSeconds;
+    puntos = max(0, 600 - fallos * 5 + max(0, 120 - seg));
+    jugando = false;
+    terminado = true;
+    if (mounted) setState(() => enviando = true);
+    try {
+      aceptados = await db.rpc('terminar_partida',
+          params: {'p': partida, 'pts': puntos}) as int;
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+    if (mounted) setState(() => enviando = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: barra('Parejas'),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(children: [
+            Text('Tiempo: ${reloj.elapsed.inSeconds} s', style: TextStyle(color: plata)),
+            const Spacer(),
+            Text('Errores: $fallos', style: TextStyle(color: plata)),
+          ]),
+        ),
+        Expanded(
+          child: jugando
+              ? GridView.builder(
+                  padding: const EdgeInsets.all(12),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10),
+                  itemCount: cartas.length,
+                  itemBuilder: (_, i) {
+                    final arriba = volteadas.contains(i) || encontradas.contains(i);
+                    return GestureDetector(
+                      onTap: () => tocar(i),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: arriba ? tema.carta : morado.withOpacity(0.55),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: encontradas.contains(i) ? Colors.greenAccent : Colors.transparent,
+                              width: 2),
+                        ),
+                        child: arriba
+                            ? Center(child: Mascota(cartas[i], lado: 70, animada: false))
+                            : const Center(
+                                child: Icon(Icons.pets, color: Colors.white70, size: 34)),
+                      ),
+                    );
+                  },
+                )
+              : Center(
+                  child: Card(
+                    color: tema.carta,
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        if (terminado) ...[
+                          Text('¡Listo!', style: titulo(22)),
+                          Text('$puntos puntos', style: TextStyle(color: plata, fontSize: 18)),
+                          if (aceptados == 0)
+                            Text('Ese puntaje no se pudo validar',
+                                style: TextStyle(color: gris, fontSize: 12)),
+                        ] else
+                          Text('Encuentra las parejas', style: titulo(20)),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: enviando ? null : empezar,
+                          child: Text(terminado ? 'Jugar otra vez' : 'Empezar'),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+        ),
+      ]),
+    );
+  }
 }

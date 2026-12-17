@@ -3477,3 +3477,31 @@ begin
 end $$;
 revoke execute on function public.enviar_monedas(text, integer) from public;
 grant execute on function public.enviar_monedas(text, integer) to authenticated;
+
+-- ===== version 18: borrar mi cuenta, reportes de derechos de autor, mas animales y juego Parejas =====
+alter table public.sugerencias drop constraint if exists sugerencias_tipo_check;
+alter table public.sugerencias add constraint sugerencias_tipo_check
+  check (tipo in ('sugerencia', 'bug', 'derechos'));
+
+-- Borra la cuenta de quien llama y todo lo que tenga (los archivos los borra la app antes)
+create or replace function public.borrar_mi_cuenta() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if exists (select 1 from public.perfiles where id = auth.uid() and admin) then
+    raise exception 'Una cuenta admin no se puede borrar desde la app';
+  end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+revoke execute on function public.borrar_mi_cuenta() from public;
+grant execute on function public.borrar_mi_cuenta() to authenticated;
+
+insert into public.mascotas_catalogo (especie, rareza) values
+  ('rana', 'comun'), ('pollito', 'comun'),
+  ('panda', 'rara'), ('pinguino', 'rara'), ('buho', 'rara'),
+  ('unicornio', 'epica'), ('lobo', 'epica')
+on conflict do nothing;
+
+insert into public.juegos (clave, nombre, puntos_por_segundo, max_segundos) values
+  ('parejas', 'Parejas', 100, 900)
+on conflict do nothing;

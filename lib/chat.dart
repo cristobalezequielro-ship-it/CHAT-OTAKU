@@ -7,6 +7,7 @@ import 'mundo.dart';
 import 'avisos.dart';
 import 'buscar.dart';
 import 'conversacion.dart';
+import 'cuenta.dart';
 import 'actualizar.dart';
 import 'sugerencias.dart';
 import 'estado.dart';
@@ -211,6 +212,7 @@ class _ChatState extends State<Chat> {
                 ),
               ),
           ]),
+          ...opcionesCuenta(context, hoja),
           ListTile(
             leading: const Icon(Icons.feedback_outlined),
             title: const Text('Sugerencias y bugs'),
