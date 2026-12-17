@@ -86,3 +86,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - todo.sql v16: monedas (gratis), reclamar_diario, mascotas_dueno/catalogo, abrir_huevo (70/25/5, repetida=+40), poner_mascota, mascota_de, juegos/partidas (iniciar/terminar_partida validan puntaje), top_semanal, mi_puesto.
 - lib/mundo.dart: Mascota (CustomPaint), PantallaMundo, JuegoSaltador, MascotaPerfil (en perfil, abajo derecha). Entrada: Ajustes > Mundo.
 - Sin dinero real: premium/Play Billing pendiente (solo mayores de 18, sin cajas con azar pagadas).
+
+## v0.1.33
+- Supabase 'Salida en cache' paso 100% del plan gratis: las fotos publicas se bajaban de nuevo cada vez. Ahora cached_network_image (cache en disco) en avatares, fondo de perfil y stickers.

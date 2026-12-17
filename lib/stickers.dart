@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,8 +58,11 @@ class StickerImagen extends StatelessWidget {
       height: lado,
       child: sticker.startsWith('b:')
           ? Image.asset('assets/stickers/$valor.png', errorBuilder: roto)
-          : Image.network(db.storage.from('stickers').getPublicUrl(valor),
-              fit: BoxFit.contain, errorBuilder: roto),
+          : Image(
+              image: CachedNetworkImageProvider(
+                  db.storage.from('stickers').getPublicUrl(valor)),
+              fit: BoxFit.contain,
+              errorBuilder: roto),
     );
   }
 }

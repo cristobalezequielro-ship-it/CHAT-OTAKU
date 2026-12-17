@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -477,7 +478,9 @@ class PortadaPerfil extends StatelessWidget {
     final ruta = fondo;
     return Stack(fit: StackFit.expand, children: [
       if (ruta != null)
-        Image.network(db.storage.from('fotos').getPublicUrl(ruta),
+        Image(
+            image: CachedNetworkImageProvider(
+                db.storage.from('fotos').getPublicUrl(ruta)),
             fit: BoxFit.cover,
             frameBuilder: suave,
             errorBuilder: (_, __, ___) => const SizedBox())

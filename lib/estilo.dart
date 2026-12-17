@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -754,7 +755,8 @@ class Avatar extends StatelessWidget {
       child: CircleAvatar(
         radius: radio,
         backgroundColor: tema.carta,
-        backgroundImage: direccion == null ? null : NetworkImage(direccion),
+        backgroundImage:
+            direccion == null ? null : CachedNetworkImageProvider(direccion),
         child: direccion == null
             ? Icon(Icons.person, size: radio, color: gris)
             : null,

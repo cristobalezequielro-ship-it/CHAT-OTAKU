@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import 'archivos.dart';
@@ -180,10 +181,10 @@ class _Pendientes extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: sticker
-                        ? Image.network(
-                            db.storage
+                        ? Image(
+                            image: CachedNetworkImageProvider(db.storage
                                 .from('stickers')
-                                .getPublicUrl(f['ruta'] as String),
+                                .getPublicUrl(f['ruta'] as String)),
                             fit: BoxFit.contain)
                         : Miniatura(
                             key: ValueKey(f['ruta']),
