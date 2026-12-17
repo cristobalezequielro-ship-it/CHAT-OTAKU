@@ -270,8 +270,9 @@ class _Reportes extends StatelessWidget {
           title: Text('${f['motivo']} · ${f['clase']}',
               style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
           subtitle: Text(
-              'A: ${f['nombre'] ?? '?'} (ID ${f['codigo'] ?? '-'})\n'
-              '${((f['texto'] as String?) ?? '').isEmpty ? '(sin texto)' : f['texto']}\n'
+              'Reportado: ${f['nombre'] ?? '?'} (ID ${f['codigo'] ?? '-'})\n'
+              'Lo reportó: ${f['de_nombre'] ?? '?'} (ID ${f['de_codigo'] ?? '-'})\n'
+              'Mensaje: ${((f['texto'] as String?) ?? '').isEmpty ? '(sin texto)' : f['texto']}\n'
               '${fechaCorta(f['creado'] as String?)}',
               style: TextStyle(color: gris, fontSize: 12)),
           isThreeLine: true,

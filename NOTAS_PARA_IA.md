@@ -77,3 +77,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.29
 - todo.sql v14: corregir_nacimiento (1 vez, mismo grupo de edad), tipo 'cancion' en privados (buscador estilo notas), fotos en chat general (bucket 'general', aprobacion admin, solo 16+, 5/dia).
+
+## v0.1.30
+- Selector de estilo de perfil al final de Editar perfil, cambia el tema al elegir (temaTemporal 'editar').
+- admin_reportes devuelve de_nombre/de_codigo y el mensaje; panel lo muestra. todo.sql seccion v15.

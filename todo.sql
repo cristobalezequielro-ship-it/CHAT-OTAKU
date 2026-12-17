@@ -2207,6 +2207,7 @@ language sql security definer set search_path = '' as $$
   update public.alertas_admin set visto = true where public.soy_admin();
 $$;
 
+drop function if exists public.admin_reportes();
 create or replace function public.admin_reportes()
 returns table (clase text, reportado uuid, nombre text, codigo text, motivo text, texto text, creado timestamptz)
 language sql stable security definer set search_path = '' as $$
@@ -3196,3 +3197,27 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.mis_privados() from public;
 grant execute on function public.mis_privados() to authenticated;
+
+-- ===== version 15: el admin ve quien reporto y el contenido reportado =====
+drop function if exists public.admin_reportes();
+create or replace function public.admin_reportes()
+returns table (clase text, reportado uuid, nombre text, codigo text, motivo text, texto text, creado timestamptz,
+  de_nombre text, de_codigo text)
+language sql stable security definer set search_path = '' as $$
+  select t.clase, t.reportado, p.nombre, p.codigo, t.motivo, t.texto, t.creado, q.nombre, q.codigo from (
+    select 'chat general' as clase, r.quien, r.reportado, r.motivo,
+      coalesce(nullif(r.texto, ''), case when r.foto is not null then '[foto]' else '[sticker o archivo]' end) as texto, r.creado
+      from public.reportes r
+    union all select 'privado', r.quien, r.reportado, r.motivo,
+      coalesce(nullif(r.texto, ''), '[sticker o archivo]'), r.creado from public.reportes_privado r
+    union all select 'perfil', r.quien, r.reportado, r.motivo, r.descripcion, r.creado from public.reportes_perfil r
+    union all select 'foto/video', r.quien, r.reportado, r.motivo, r.ruta, r.creado from public.reportes_medio r
+    union all select 'comentario', r.quien, r.reportado, r.motivo, r.texto, r.creado from public.reportes_comentario r
+    union all select 'grupo', r.quien, r.reportado, r.motivo, r.texto, r.creado from public.reportes_grupo r
+  ) t left join public.perfiles p on p.id = t.reportado
+  left join public.perfiles q on q.id = t.quien
+  where public.soy_admin()
+  order by t.creado desc limit 80;
+$$;
+revoke execute on function public.admin_reportes() from public;
+grant execute on function public.admin_reportes() to authenticated;

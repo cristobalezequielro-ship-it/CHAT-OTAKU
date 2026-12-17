@@ -577,6 +577,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
 
   @override
   void dispose() {
+    quitarTemaTemporal('editar');
     nombre.dispose();
     descripcion.dispose();
     super.dispose();
@@ -603,6 +604,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         genero = fila['genero'] as String? ?? genero;
         pais = fila['pais'] as String?;
         temaPerfil = fila['tema_perfil'] as String?;
+        if (temaPerfil != null) temaTemporal('editar', temaPorId(temaPerfil));
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
         privados = fila['privados'] as bool? ?? true;
@@ -627,6 +629,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
       initialEntryMode: DatePickerEntryMode.input,
     );
     if (fecha != null && mounted) setState(() => nacimiento = fecha);
+  }
+
+  void cambiarEstiloPerfil(String? id) {
+    setState(() => temaPerfil = id);
+    temaTemporal('editar', id == null ? null : temaPorId(id));
   }
 
   Future<void> corregirFecha() async {
@@ -872,7 +879,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         child: SizedBox(
             height: 200,
             child: PortadaPerfil(
-                key: ValueKey('$fondo/$animacion/$tono'),
+                key: ValueKey('$fondo/$animacion/$tono/$temaPerfil'),
                 fondo: fondo,
                 animacion: animacion,
                 tono: tono)),
@@ -884,21 +891,6 @@ class _EditarPerfilState extends State<EditarPerfil> {
             label: const Text('Elegir imagen')),
         if (fondo != null)
           TextButton(onPressed: quitarFondo, child: const Text('Quitar')),
-      ]),
-      Text('Estilo de tu perfil (así lo ven los demás)',
-          style: TextStyle(color: gris)),
-      Wrap(spacing: 8, children: [
-        ChoiceChip(
-          label: const Text('El de cada persona'),
-          selected: temaPerfil == null,
-          onSelected: (_) => setState(() => temaPerfil = null),
-        ),
-        for (final t in temas)
-          ChoiceChip(
-            label: Text(t.nombre),
-            selected: temaPerfil == t.id,
-            onSelected: (_) => setState(() => temaPerfil = t.id),
-          ),
       ]),
       const SizedBox(height: 12),
       Text('Animación', style: TextStyle(color: gris)),
@@ -962,6 +954,23 @@ class _EditarPerfilState extends State<EditarPerfil> {
                 Text(m, style: TextStyle(fontSize: 11, color: gris)),
               ]),
             ),
+          ),
+      ]),
+      const SizedBox(height: 16),
+      Text('Estilo de tu perfil (así lo ven los demás)', style: titulo(18)),
+      Text('Al elegirlo, toda la pantalla cambia para que lo veas al momento.',
+          style: TextStyle(color: gris, fontSize: 12)),
+      Wrap(spacing: 8, children: [
+        ChoiceChip(
+          label: const Text('El de cada persona'),
+          selected: temaPerfil == null,
+          onSelected: (_) => cambiarEstiloPerfil(null),
+        ),
+        for (final t in temas)
+          ChoiceChip(
+            label: Text(t.nombre),
+            selected: temaPerfil == t.id,
+            onSelected: (_) => cambiarEstiloPerfil(t.id),
           ),
       ]),
       const SizedBox(height: 16),
