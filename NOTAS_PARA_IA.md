@@ -81,3 +81,8 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 ## v0.1.30
 - Selector de estilo de perfil al final de Editar perfil, cambia el tema al elegir (temaTemporal 'editar').
 - admin_reportes devuelve de_nombre/de_codigo y el mensaje; panel lo muestra. todo.sql seccion v15.
+
+## v0.1.32 (Mundo)
+- todo.sql v16: monedas (gratis), reclamar_diario, mascotas_dueno/catalogo, abrir_huevo (70/25/5, repetida=+40), poner_mascota, mascota_de, juegos/partidas (iniciar/terminar_partida validan puntaje), top_semanal, mi_puesto.
+- lib/mundo.dart: Mascota (CustomPaint), PantallaMundo, JuegoSaltador, MascotaPerfil (en perfil, abajo derecha). Entrada: Ajustes > Mundo.
+- Sin dinero real: premium/Play Billing pendiente (solo mayores de 18, sin cajas con azar pagadas).

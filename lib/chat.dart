@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'apoyo.dart';
+import 'mundo.dart';
 import 'avisos.dart';
 import 'buscar.dart';
 import 'conversacion.dart';
@@ -149,6 +150,14 @@ class _ChatState extends State<Chat> {
             onChanged: (v) {
               Navigator.pop(hoja);
               ponerLigero(v);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.pets),
+            title: const Text('Mundo (monedas, mascotas y juegos)'),
+            onTap: () {
+              Navigator.pop(hoja);
+              abrir<void>(context, const PantallaMundo());
             },
           ),
           ListTile(

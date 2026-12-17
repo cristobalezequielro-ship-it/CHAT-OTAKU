@@ -3221,3 +3221,217 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke execute on function public.admin_reportes() from public;
 grant execute on function public.admin_reportes() to authenticated;
+
+-- ===== version 16: mundo (monedas gratis, mascotas, minijuegos con top semanal) =====
+-- Las monedas son GRATIS (se ganan entrando y jugando). Nada aqui se compra con dinero real.
+alter table public.perfiles add column if not exists monedas integer not null default 0 check (monedas >= 0);
+alter table public.perfiles add column if not exists ultimo_diario date;
+alter table public.perfiles add column if not exists racha_diaria integer not null default 0;
+alter table public.perfiles add column if not exists mascota text check (mascota is null or mascota ~ '^[a-z]{3,20}$');
+
+create table if not exists public.mascotas_dueno (
+  usuario uuid not null references auth.users on delete cascade,
+  especie text not null check (especie ~ '^[a-z]{3,20}$'),
+  creado timestamptz not null default now(),
+  primary key (usuario, especie)
+);
+alter table public.mascotas_dueno enable row level security;
+drop policy if exists "mis mascotas" on public.mascotas_dueno;
+create policy "mis mascotas" on public.mascotas_dueno for select to authenticated
+  using (usuario = (select auth.uid()));
+revoke all on public.mascotas_dueno from authenticated;
+grant select on public.mascotas_dueno to authenticated;
+
+-- Probabilidades del huevo (la app las muestra tal cual)
+create table if not exists public.mascotas_catalogo (
+  especie text primary key check (especie ~ '^[a-z]{3,20}$'),
+  rareza text not null check (rareza in ('comun', 'rara', 'epica'))
+);
+insert into public.mascotas_catalogo (especie, rareza) values
+  ('gatito', 'comun'), ('conejo', 'comun'), ('slime', 'comun'),
+  ('zorro', 'rara'), ('pulpo', 'rara'), ('fantasma', 'rara'),
+  ('dragon', 'epica'), ('robot', 'epica')
+on conflict do nothing;
+alter table public.mascotas_catalogo enable row level security;
+drop policy if exists "ver mascotas" on public.mascotas_catalogo;
+create policy "ver mascotas" on public.mascotas_catalogo for select to authenticated using (true);
+revoke all on public.mascotas_catalogo from authenticated;
+grant select on public.mascotas_catalogo to authenticated;
+
+-- Monedas diarias: 20 + 5 por cada dia seguido (hasta 7 dias)
+create or replace function public.reclamar_diario() returns integer
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles; hoy date := (now() at time zone 'America/Mexico_City')::date; n integer; premio integer;
+begin
+  select * into p from public.perfiles where id = auth.uid() for update;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if p.ultimo_diario = hoy then raise exception 'Ya reclamaste tus monedas de hoy'; end if;
+  n := case when p.ultimo_diario = hoy - 1 then p.racha_diaria + 1 else 1 end;
+  premio := 20 + 5 * (least(n, 7) - 1);
+  update public.perfiles set monedas = monedas + premio, ultimo_diario = hoy, racha_diaria = n where id = auth.uid();
+  return premio;
+end $$;
+
+-- Primera mascota gratis (solo una comun)
+create or replace function public.mascota_inicial(e text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.mascotas_dueno where usuario = auth.uid()) then
+    raise exception 'Ya tienes mascota';
+  end if;
+  if not exists (select 1 from public.mascotas_catalogo where especie = e and rareza = 'comun') then
+    raise exception 'Esa mascota no se puede elegir';
+  end if;
+  insert into public.mascotas_dueno (usuario, especie) values (auth.uid(), e);
+  update public.perfiles set mascota = e where id = auth.uid();
+end $$;
+
+-- Huevo sorpresa: 100 monedas gratis. 70% comun, 25% rara, 5% epica. Repetida = te regresan 40.
+create or replace function public.abrir_huevo() returns table (especie text, nueva boolean)
+language plpgsql security definer set search_path = '' as $$
+declare x numeric := random() * 100; r text; e text; es_nueva boolean;
+begin
+  perform 1 from public.perfiles where id = auth.uid() for update;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if (select monedas from public.perfiles where id = auth.uid()) < 100 then
+    raise exception 'Te faltan monedas (cuesta 100)';
+  end if;
+  r := case when x < 70 then 'comun' when x < 95 then 'rara' else 'epica' end;
+  select c.especie into e from public.mascotas_catalogo c where c.rareza = r order by random() limit 1;
+  update public.perfiles set monedas = monedas - 100 where id = auth.uid();
+  insert into public.mascotas_dueno (usuario, especie) values (auth.uid(), e) on conflict do nothing;
+  es_nueva := found;
+  if not es_nueva then
+    update public.perfiles set monedas = monedas + 40 where id = auth.uid();
+  end if;
+  update public.perfiles set mascota = e where id = auth.uid() and mascota is null;
+  return query select e, es_nueva;
+end $$;
+
+create or replace function public.poner_mascota(e text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.mascotas_dueno where usuario = auth.uid() and especie = e) then
+    raise exception 'No tienes esa mascota';
+  end if;
+  update public.perfiles set mascota = e where id = auth.uid();
+end $$;
+
+create or replace function public.mascota_de(u uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select p.mascota from public.perfiles p where p.id = u and not public.bloqueo_entre(auth.uid(), u);
+$$;
+
+-- Juegos: la app NO escribe puntajes directo; el servidor revisa que el puntaje sea posible
+create table if not exists public.juegos (
+  clave text primary key check (clave ~ '^[a-z0-9_]{2,30}$'),
+  nombre text not null,
+  puntos_por_segundo numeric not null check (puntos_por_segundo > 0),
+  max_segundos integer not null default 1800,
+  activo boolean not null default true
+);
+create table if not exists public.partidas (
+  id bigint generated always as identity primary key,
+  usuario uuid not null default auth.uid() references auth.users on delete cascade,
+  juego text not null references public.juegos on delete cascade,
+  inicio timestamptz not null default now(),
+  fin timestamptz,
+  puntos integer check (puntos is null or puntos >= 0),
+  monedas integer not null default 0
+);
+create index if not exists partidas_top_idx on public.partidas (juego, fin, puntos desc) where fin is not null;
+create index if not exists partidas_usuario_idx on public.partidas (usuario, inicio);
+alter table public.juegos enable row level security;
+alter table public.partidas enable row level security;
+revoke all on public.juegos, public.partidas from authenticated;
+drop policy if exists "ver juegos" on public.juegos;
+create policy "ver juegos" on public.juegos for select to authenticated using (activo);
+grant select on public.juegos to authenticated;
+insert into public.juegos (clave, nombre, puntos_por_segundo, max_segundos) values
+  ('saltador', 'Saltador', 30, 900)
+on conflict do nothing;
+
+create or replace function public.iniciar_partida(j text) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare i bigint;
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if exists (select 1 from public.suspensiones s where s.usuario = auth.uid() and s.hasta > now()) then
+    raise exception 'Tu cuenta está suspendida';
+  end if;
+  if not exists (select 1 from public.juegos where clave = j and activo) then
+    raise exception 'Ese juego no existe';
+  end if;
+  delete from public.partidas where usuario = auth.uid() and fin is null;
+  insert into public.partidas (juego) values (j) returning id into i;
+  return i;
+end $$;
+
+-- Devuelve el puntaje aceptado (0 si era imposible). Da 1 moneda por cada 100 puntos (max 10 por partida, 60 al dia)
+create or replace function public.terminar_partida(p bigint, pts integer) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare r public.partidas; g public.juegos; seg numeric; tope integer; ganadas integer; hoy integer;
+begin
+  select * into r from public.partidas where id = p and usuario = auth.uid() and fin is null for update;
+  if not found then raise exception 'Esa partida no existe o ya terminó'; end if;
+  select * into g from public.juegos where clave = r.juego;
+  seg := least(extract(epoch from (now() - r.inicio)), g.max_segundos);
+  tope := floor(seg * g.puntos_por_segundo) + 50;
+  if pts is null or pts < 0 or pts > tope then
+    delete from public.partidas where id = p;
+    return 0;
+  end if;
+  select coalesce(sum(monedas), 0) into hoy from public.partidas
+    where usuario = auth.uid() and fin > now() - interval '1 day';
+  ganadas := greatest(least(least(pts / 100, 10), 60 - hoy), 0);
+  update public.partidas set fin = now(), puntos = pts, monedas = ganadas where id = p;
+  if ganadas > 0 then update public.perfiles set monedas = monedas + ganadas where id = auth.uid(); end if;
+  return pts;
+end $$;
+
+create or replace function public.ranking_semana(j text, semanas_atras integer)
+returns table (puesto integer, usuario uuid, puntos integer)
+language sql stable security definer set search_path = '' as $$
+  with ini as (
+    select (date_trunc('week', now() at time zone 'America/Mexico_City')
+            - make_interval(weeks => greatest(semanas_atras, 0))) at time zone 'America/Mexico_City' as d
+  ),
+  mejores as (
+    select distinct on (p.usuario) p.usuario, p.puntos, p.fin
+    from public.partidas p, ini
+    where p.juego = j and p.fin is not null
+      and p.fin >= ini.d and p.fin < ini.d + interval '7 days'
+      and not exists (select 1 from public.suspensiones s where s.usuario = p.usuario and s.hasta > now())
+    order by p.usuario, p.puntos desc, p.fin
+  )
+  select (row_number() over (order by m.puntos desc, m.fin))::integer, m.usuario, m.puntos from mejores m;
+$$;
+revoke execute on function public.ranking_semana(text, integer) from public;
+
+create or replace function public.top_semanal(j text, lim integer default 20, semanas_atras integer default 0)
+returns table (puesto integer, usuario uuid, nombre text, mascota text, puntos integer)
+language sql stable security definer set search_path = '' as $$
+  select r.puesto, r.usuario, p.nombre, p.mascota, r.puntos
+  from public.ranking_semana(j, semanas_atras) r
+  join public.perfiles p on p.id = r.usuario
+  where not public.bloqueo_entre(auth.uid(), r.usuario)
+  order by r.puesto
+  limit least(greatest(lim, 1), 50);
+$$;
+
+create or replace function public.mi_puesto(j text, semanas_atras integer default 0)
+returns table (puesto integer, puntos integer)
+language sql stable security definer set search_path = '' as $$
+  select r.puesto, r.puntos from public.ranking_semana(j, semanas_atras) r where r.usuario = auth.uid();
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['reclamar_diario()', 'mascota_inicial(text)', 'abrir_huevo()', 'poner_mascota(text)',
+      'mascota_de(uuid)', 'iniciar_partida(text)', 'terminar_partida(bigint, integer)',
+      'top_semanal(text, integer, integer)', 'mi_puesto(text, integer)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

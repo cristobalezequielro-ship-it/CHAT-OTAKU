@@ -17,6 +17,7 @@ import 'grupos.dart';
 import 'main.dart';
 import 'marcos.dart';
 import 'muro.dart';
+import 'mundo.dart';
 import 'notas.dart';
 import 'paises.dart';
 import 'privados.dart';
@@ -228,6 +229,11 @@ class _VerPerfilState extends State<VerPerfil> {
             stops: [0.45, 1],
           ),
         ),
+      ),
+      Positioned(
+        right: 14,
+        bottom: 122,
+        child: MascotaPerfil(key: ValueKey('mascota${widget.id}'), id: widget.id),
       ),
       Positioned(
         left: 14,
