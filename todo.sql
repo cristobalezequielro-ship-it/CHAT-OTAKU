@@ -3505,3 +3505,185 @@ on conflict do nothing;
 insert into public.juegos (clave, nombre, puntos_por_segundo, max_segundos) values
   ('parejas', 'Parejas', 100, 900)
 on conflict do nothing;
+
+-- ===== version 19: catalogo de mascotas, accesorios, gemas por premios semanales, juego Carriles =====
+-- Gemas: moneda "premium" que SOLO se gana como premio del top semanal (no se vende por ahora).
+alter table public.perfiles add column if not exists gemas integer not null default 0 check (gemas >= 0);
+alter table public.perfiles add column if not exists mascota_sombrero text check (mascota_sombrero is null or mascota_sombrero ~ '^[a-z]{3,20}$');
+alter table public.perfiles add column if not exists mascota_gafas text check (mascota_gafas is null or mascota_gafas ~ '^[a-z]{3,20}$');
+
+alter table public.mascotas_catalogo add column if not exists precio integer not null default 0;
+alter table public.mascotas_catalogo add column if not exists gemas boolean not null default false;
+alter table public.mascotas_catalogo add column if not exists exclusiva boolean not null default false;
+update public.mascotas_catalogo set precio = case rareza when 'comun' then 150 when 'rara' then 400 else 1000 end
+  where precio = 0 and not gemas;
+insert into public.mascotas_catalogo (especie, rareza, precio, gemas, exclusiva) values
+  ('kitsune', 'epica', 10, true, true)
+on conflict do nothing;
+
+create table if not exists public.accesorios_catalogo (
+  clave text primary key check (clave ~ '^[a-z]{3,20}$'),
+  tipo text not null check (tipo in ('sombrero', 'gafas')),
+  nombre text not null,
+  precio integer not null check (precio > 0),
+  gemas boolean not null default false
+);
+insert into public.accesorios_catalogo (clave, tipo, nombre, precio, gemas) values
+  ('gorra', 'sombrero', 'Gorra', 60, false),
+  ('lazo', 'sombrero', 'Lazo', 60, false),
+  ('mago', 'sombrero', 'Gorro de mago', 150, false),
+  ('corona', 'sombrero', 'Corona', 5, true),
+  ('sol', 'gafas', 'Gafas de sol', 80, false),
+  ('corazon', 'gafas', 'Gafas de corazón', 120, false),
+  ('redondas', 'gafas', 'Gafas redondas', 80, false),
+  ('estrella', 'gafas', 'Gafas de estrella', 3, true)
+on conflict do nothing;
+create table if not exists public.accesorios_dueno (
+  usuario uuid not null references auth.users on delete cascade,
+  clave text not null references public.accesorios_catalogo on delete cascade,
+  creado timestamptz not null default now(),
+  primary key (usuario, clave)
+);
+alter table public.accesorios_catalogo enable row level security;
+alter table public.accesorios_dueno enable row level security;
+drop policy if exists "ver accesorios" on public.accesorios_catalogo;
+create policy "ver accesorios" on public.accesorios_catalogo for select to authenticated using (true);
+drop policy if exists "mis accesorios" on public.accesorios_dueno;
+create policy "mis accesorios" on public.accesorios_dueno for select to authenticated
+  using (usuario = (select auth.uid()));
+revoke all on public.accesorios_catalogo, public.accesorios_dueno from authenticated;
+grant select on public.accesorios_catalogo, public.accesorios_dueno to authenticated;
+
+-- El huevo nunca da mascotas exclusivas
+create or replace function public.abrir_huevo() returns table (especie text, nueva boolean)
+language plpgsql security definer set search_path = '' as $$
+declare x numeric := random() * 100; r text; e text; es_nueva boolean;
+begin
+  perform 1 from public.perfiles where id = auth.uid() for update;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if (select monedas from public.perfiles where id = auth.uid()) < 100 then
+    raise exception 'Te faltan monedas (cuesta 100)';
+  end if;
+  r := case when x < 70 then 'comun' when x < 95 then 'rara' else 'epica' end;
+  select c.especie into e from public.mascotas_catalogo c
+    where c.rareza = r and not c.exclusiva order by random() limit 1;
+  update public.perfiles set monedas = monedas - 100 where id = auth.uid();
+  insert into public.mascotas_dueno (usuario, especie) values (auth.uid(), e) on conflict do nothing;
+  es_nueva := found;
+  if not es_nueva then
+    update public.perfiles set monedas = monedas + 40 where id = auth.uid();
+  end if;
+  update public.perfiles set mascota = e where id = auth.uid() and mascota is null;
+  return query select e, es_nueva;
+end $$;
+
+-- Compra directa de una mascota del catalogo (sin azar)
+create or replace function public.comprar_mascota(e text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.mascotas_catalogo; p public.perfiles;
+begin
+  select * into m from public.mascotas_catalogo where especie = e;
+  if not found then raise exception 'Esa mascota no existe'; end if;
+  select * into p from public.perfiles where id = auth.uid() for update;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if exists (select 1 from public.mascotas_dueno where usuario = auth.uid() and especie = e) then
+    raise exception 'Ya tienes esa mascota';
+  end if;
+  if m.gemas then
+    if p.gemas < m.precio then raise exception 'Te faltan gemas (cuesta %)', m.precio; end if;
+    update public.perfiles set gemas = gemas - m.precio where id = auth.uid();
+  else
+    if p.monedas < m.precio then raise exception 'Te faltan monedas (cuesta %)', m.precio; end if;
+    update public.perfiles set monedas = monedas - m.precio where id = auth.uid();
+  end if;
+  insert into public.mascotas_dueno (usuario, especie) values (auth.uid(), e);
+  update public.perfiles set mascota = e where id = auth.uid() and mascota is null;
+end $$;
+
+create or replace function public.comprar_accesorio(c text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare a public.accesorios_catalogo; p public.perfiles;
+begin
+  select * into a from public.accesorios_catalogo where clave = c;
+  if not found then raise exception 'Ese accesorio no existe'; end if;
+  select * into p from public.perfiles where id = auth.uid() for update;
+  if not found then raise exception 'Primero guarda tu perfil'; end if;
+  if exists (select 1 from public.accesorios_dueno where usuario = auth.uid() and clave = c) then
+    raise exception 'Ya tienes ese accesorio';
+  end if;
+  if a.gemas then
+    if p.gemas < a.precio then raise exception 'Te faltan gemas (cuesta %)', a.precio; end if;
+    update public.perfiles set gemas = gemas - a.precio where id = auth.uid();
+  else
+    if p.monedas < a.precio then raise exception 'Te faltan monedas (cuesta %)', a.precio; end if;
+    update public.perfiles set monedas = monedas - a.precio where id = auth.uid();
+  end if;
+  insert into public.accesorios_dueno (usuario, clave) values (auth.uid(), c);
+end $$;
+
+-- Poner (o quitar con null) un accesorio: tipo = 'sombrero' o 'gafas'
+create or replace function public.poner_accesorio(t text, c text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if t not in ('sombrero', 'gafas') then raise exception 'Tipo no válido'; end if;
+  if c is not null and not exists (
+      select 1 from public.accesorios_dueno d join public.accesorios_catalogo a on a.clave = d.clave
+      where d.usuario = auth.uid() and d.clave = c and a.tipo = t) then
+    raise exception 'No tienes ese accesorio';
+  end if;
+  if t = 'sombrero' then update public.perfiles set mascota_sombrero = c where id = auth.uid();
+  else update public.perfiles set mascota_gafas = c where id = auth.uid(); end if;
+end $$;
+
+-- Mascota con accesorios, para mostrarla en perfiles
+create or replace function public.mascota_completa(u uuid)
+returns table (especie text, sombrero text, gafas text)
+language sql stable security definer set search_path = '' as $$
+  select p.mascota, p.mascota_sombrero, p.mascota_gafas from public.perfiles p
+  where p.id = u and p.mascota is not null and not public.bloqueo_entre(auth.uid(), u);
+$$;
+
+-- Premios del top semanal de la semana pasada: 1o = 3 gemas, 2o = 2, 3o = 1 (una vez por juego y semana)
+create table if not exists public.premios_semana (
+  usuario uuid not null references auth.users on delete cascade,
+  juego text not null,
+  semana date not null,
+  puesto integer not null,
+  gemas integer not null,
+  primary key (usuario, juego, semana)
+);
+alter table public.premios_semana enable row level security;
+revoke all on public.premios_semana from authenticated;
+
+create or replace function public.reclamar_premios() returns integer
+language plpgsql security definer set search_path = '' as $$
+declare j record; r record; sem date; total integer := 0; g integer;
+begin
+  sem := (date_trunc('week', now() at time zone 'America/Mexico_City') - interval '7 days')::date;
+  for j in select clave from public.juegos where activo loop
+    for r in select * from public.ranking_semana(j.clave, 1) where usuario = auth.uid() and puesto <= 3 and puntos > 0 loop
+      g := case r.puesto when 1 then 3 when 2 then 2 else 1 end;
+      insert into public.premios_semana (usuario, juego, semana, puesto, gemas)
+      values (auth.uid(), j.clave, sem, r.puesto, g) on conflict do nothing;
+      if found then
+        update public.perfiles set gemas = gemas + g where id = auth.uid();
+        total := total + g;
+      end if;
+    end loop;
+  end loop;
+  return total;
+end $$;
+
+insert into public.juegos (clave, nombre, puntos_por_segundo, max_segundos) values
+  ('carriles', 'Carriles', 30, 900)
+on conflict do nothing;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['comprar_mascota(text)', 'comprar_accesorio(text)', 'poner_accesorio(text, text)',
+      'mascota_completa(uuid)', 'reclamar_premios()', 'abrir_huevo()'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

@@ -102,3 +102,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 ## v0.1.38 (Play)
 - todo.sql v18: borrar_mi_cuenta, sugerencias tipo 'derechos', 7 animales nuevos, juego 'parejas'. lib/cuenta.dart (borrar cuenta, enlaces privacidad/reglas), JuegoParejas, mas mascotas dibujadas.
 - docs/ (privacidad, reglas, borrar-cuenta) para GitHub Pages: reemplazar CORREO_DE_CONTACTO. .github/workflows/play.yml (manual): AAB firmado con la llave de subida, artifact 'chat-otaku-play-aab'.
+
+## v0.1.39
+- todo.sql v19: gemas (solo premio top3 semanal: reclamar_premios), catalogo de mascotas con precio (comprar_mascota), kitsune (solo gemas), accesorios (comprar_accesorio/poner_accesorio), mascota_completa, juego 'carriles'. mundo.dart: catalogo, personalizador, JuegoCarriles, MascotaPerfil con accesorios.
+- Pendiente: notificaciones push (Firebase), intercambio de mascotas (riesgo estafas/menores), monedas premium de pago.
