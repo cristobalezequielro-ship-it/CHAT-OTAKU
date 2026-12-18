@@ -14,34 +14,67 @@ String fechaCorta(String? iso) {
   return '${f.day}/${f.month} ${f.hour}:$minutos';
 }
 
-/// Lo que ve solo quien tiene admin = true
-class PanelAdmin extends StatelessWidget {
+/// Lo que ve solo quien tiene admin = true (y tres pestañas extra solo para el mega admin)
+class PanelAdmin extends StatefulWidget {
   const PanelAdmin({super.key});
 
   @override
+  State<PanelAdmin> createState() => _PanelAdminState();
+}
+
+class _PanelAdminState extends State<PanelAdmin> {
+  bool? mega;
+
+  @override
+  void initState() {
+    super.initState();
+    cargarMega();
+  }
+
+  Future<void> cargarMega() async {
+    bool v = false;
+    try {
+      v = (await db.rpc('soy_mega')) == true;
+    } catch (_) {}
+    if (mounted) setState(() => mega = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final esMega = mega;
+    if (esMega == null) {
+      return Scaffold(
+          appBar: barra('Admin'),
+          body: const Center(child: CircularProgressIndicator()));
+    }
     return DefaultTabController(
-      length: 5,
+      length: esMega ? 8 : 5,
       child: Scaffold(
         appBar: barra('Admin',
             abajo: TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               indicatorColor: morado,
-              tabs: const [
-                Tab(text: 'Pendientes'),
-                Tab(text: 'Alertas'),
-                Tab(text: 'Reportes'),
-                Tab(text: 'Suspendidos'),
-                Tab(text: 'Sugerencias'),
+              tabs: [
+                const Tab(text: 'Pendientes'),
+                const Tab(text: 'Alertas'),
+                const Tab(text: 'Reportes'),
+                const Tab(text: 'Suspendidos'),
+                const Tab(text: 'Sugerencias'),
+                if (esMega) const Tab(text: 'En línea'),
+                if (esMega) const Tab(text: 'Admins'),
+                if (esMega) const Tab(text: 'Registro'),
               ],
             )),
-        body: const TabBarView(children: [
-          _Pendientes(),
-          _Alertas(),
-          _Reportes(),
-          _Suspendidos(),
-          _Sugerencias(),
+        body: TabBarView(children: [
+          const _Pendientes(),
+          const _Alertas(),
+          const _Reportes(),
+          const _Suspendidos(),
+          const _Sugerencias(),
+          if (esMega) const _EnLinea(),
+          if (esMega) const _Admins(),
+          if (esMega) const _Registro(),
         ]),
       ),
     );
@@ -56,13 +89,17 @@ class _Lista extends StatefulWidget {
       required this.vacio,
       required this.fila,
       this.alCargar,
-      this.arriba});
+      this.arriba,
+      this.params,
+      this.encabezado});
   final String rpc;
   final String vacio;
   final Widget Function(BuildContext, Map<String, dynamic>, Future<void> Function())
       fila;
   final Future<void> Function()? alCargar;
   final Widget? arriba;
+  final Map<String, dynamic>? params;
+  final Widget Function(List<Map<String, dynamic>>)? encabezado;
 
   @override
   State<_Lista> createState() => _ListaState();
@@ -83,7 +120,7 @@ class _ListaState extends State<_Lista> with AutomaticKeepAliveClientMixin {
 
   Future<void> cargar() async {
     try {
-      final filas = await db.rpc(widget.rpc) as List;
+      final filas = await db.rpc(widget.rpc, params: widget.params) as List;
       if (!mounted) return;
       setState(() {
         datos = [for (final f in filas) Map<String, dynamic>.from(f as Map)];
@@ -115,6 +152,7 @@ class _ListaState extends State<_Lista> with AutomaticKeepAliveClientMixin {
         padding: const EdgeInsets.all(12),
         children: [
           if (widget.arriba != null) widget.arriba!,
+          if (widget.encabezado != null) widget.encabezado!(filas),
           if (filas.isEmpty)
             Padding(
               padding: const EdgeInsets.all(32),
@@ -257,28 +295,262 @@ class _Alertas extends StatelessWidget {
   }
 }
 
-class _Reportes extends StatelessWidget {
+class _Reportes extends StatefulWidget {
   const _Reportes();
+
+  @override
+  State<_Reportes> createState() => _ReportesState();
+}
+
+class _ReportesState extends State<_Reportes> {
+  bool pendientes = true;
+  int vez = 0;
+
+  Future<void> hacer(Future<dynamic> Function() f, [String? ok]) async {
+    try {
+      final r = await f();
+      if (!mounted) return;
+      if (r is String) {
+        avisar(context, r);
+      } else if (ok != null) {
+        avisar(context, ok);
+      }
+      setState(() => vez++);
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> marcar(Map<String, dynamic> f, String accion) =>
+      db.rpc('admin_reporte_revisado',
+          params: {'t': f['tabla'], 'i': f['id'], 'a': accion});
+
+  Future<void> suspender(Map<String, dynamic> f) async {
+    final horas = TextEditingController(text: '1');
+    final motivo = TextEditingController(text: '${f['motivo']}');
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text('Suspender a ${f['nombre']}'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: horas,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                  labelText: 'Horas (admins: máx. 1; mega admin: 0 = para siempre)')),
+          TextField(
+              controller: motivo,
+              decoration: const InputDecoration(labelText: 'Motivo')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Suspender')),
+        ],
+      ),
+    );
+    final h = int.tryParse(horas.text) ?? 1;
+    final m = motivo.text;
+    horas.dispose();
+    motivo.dispose();
+    if (seguir != true) return;
+    await hacer(() async {
+      await db.rpc('admin_suspender',
+          params: {'c': f['codigo'], 'horas': h, 'm': m});
+      await marcar(f, 'suspendido');
+      return '${f['nombre']} suspendido';
+    });
+  }
+
+  Future<void> advertir(Map<String, dynamic> f) async {
+    final motivo = TextEditingController(text: '${f['motivo']}');
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text('Advertir a ${f['nombre']}'),
+        content: TextField(
+            controller: motivo,
+            maxLength: 200,
+            decoration:
+                const InputDecoration(labelText: 'Motivo (lo verá la persona)')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Advertir')),
+        ],
+      ),
+    );
+    final m = motivo.text;
+    motivo.dispose();
+    if (seguir != true) return;
+    await hacer(() async {
+      final r = await db
+          .rpc('admin_advertir', params: {'c': f['codigo'], 'm': m}) as String;
+      await marcar(f, 'advertido');
+      return r;
+    });
+  }
+
+  Future<void> falso(Map<String, dynamic> f) async {
+    final r = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Reporte falso'),
+        content: Text(
+            'Se borra el reporte. Si lo sancionas, ${f['de_nombre']} recibe '
+            '1 minuto de suspensión y una advertencia.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, 'no'),
+              child: const Text('Solo borrar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, 'si'),
+              child: const Text('Borrar y sancionar')),
+        ],
+      ),
+    );
+    if (r == null) return;
+    await hacer(() => db.rpc('admin_reporte_falso',
+        params: {'t': f['tabla'], 'i': f['id'], 'sancionar': r == 'si'}));
+  }
+
+  Future<void> borrar(Map<String, dynamic> f) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('¿Borrar este reporte?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('No')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Borrar')),
+        ],
+      ),
+    );
+    if (seguro != true) return;
+    await hacer(
+        () => db.rpc('admin_reporte_borrar',
+            params: {'t': f['tabla'], 'i': f['id']}),
+        'Reporte borrado');
+  }
+
+  Widget tarjeta(Map<String, dynamic> f) {
+    final grave = f['motivo'] == 'Abuso infantil o zoofilia' ||
+        (f['motivo'] as String).startsWith('Contenido sexual');
+    final texto = (f['texto'] as String?) ?? '';
+    final falsos = (f['de_falsos'] as int?) ?? 0;
+    final revision = f['revision'] as String?;
+    final hayReportado = f['codigo'] != null;
+    return Card(
+      color: tema.carta,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                  color: (grave ? Colors.redAccent : morado).withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(20)),
+              child: Text('${f['motivo']}',
+                  style: TextStyle(
+                      color: grave ? Colors.redAccent : plata,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text('${f['clase']}',
+                    style: TextStyle(color: gris, fontSize: 12))),
+            Text(fechaCorta(f['creado'] as String?),
+                style: TextStyle(color: gris, fontSize: 12)),
+          ]),
+          const SizedBox(height: 8),
+          Text('Reportado: ${f['nombre'] ?? '?'} · ID ${f['codigo'] ?? '-'}',
+              style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(8)),
+            child: Text(texto.isEmpty ? '(sin texto)' : texto,
+                style: TextStyle(color: gris, fontSize: 13)),
+          ),
+          const SizedBox(height: 6),
+          Text(
+              'Lo reportó: ${f['de_nombre'] ?? '?'} · ID ${f['de_codigo'] ?? '-'}'
+              '${falsos > 0 ? '  ·  $falsos reporte${falsos == 1 ? '' : 's'} falso${falsos == 1 ? '' : 's'} antes' : ''}',
+              style: TextStyle(
+                  color: falsos > 0 ? const Color(0xFFFFB84D) : gris,
+                  fontSize: 12)),
+          if (revision != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Revisado: $revision',
+                  style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+            ),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 0, children: [
+            if (hayReportado)
+              FilledButton.tonalIcon(
+                  onPressed: () => suspender(f),
+                  icon: const Icon(Icons.gavel, size: 16),
+                  label: const Text('Suspender')),
+            if (hayReportado)
+              OutlinedButton.icon(
+                  onPressed: () => advertir(f),
+                  icon: const Icon(Icons.warning_amber, size: 16),
+                  label: const Text('Advertir')),
+            if (revision == null)
+              TextButton(
+                  onPressed: () => hacer(
+                      () => marcar(f, 'revisado'), 'Marcado como revisado'),
+                  child: const Text('Revisado')),
+            TextButton(
+                onPressed: () => falso(f), child: const Text('Falso')),
+            TextButton(
+                onPressed: () => borrar(f), child: const Text('Borrar')),
+          ]),
+        ]),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return _Lista(
-      rpc: 'admin_reportes',
-      vacio: 'Todavía no hay reportes',
-      fila: (context, f, recargar) => Card(
-        color: tema.carta,
-        child: ListTile(
-          title: Text('${f['motivo']} · ${f['clase']}',
-              style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
-          subtitle: Text(
-              'Reportado: ${f['nombre'] ?? '?'} (ID ${f['codigo'] ?? '-'})\n'
-              'Lo reportó: ${f['de_nombre'] ?? '?'} (ID ${f['de_codigo'] ?? '-'})\n'
-              'Mensaje: ${((f['texto'] as String?) ?? '').isEmpty ? '(sin texto)' : f['texto']}\n'
-              '${fechaCorta(f['creado'] as String?)}',
-              style: TextStyle(color: gris, fontSize: 12)),
-          isThreeLine: true,
-        ),
+      key: ValueKey('$pendientes-$vez'),
+      rpc: 'admin_reportes2',
+      params: {'solo_pendientes': pendientes},
+      vacio: pendientes ? 'No hay reportes pendientes' : 'Todavía no hay reportes',
+      arriba: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(children: [
+          ChoiceChip(
+              label: const Text('Pendientes'),
+              selected: pendientes,
+              onSelected: (_) => setState(() => pendientes = true)),
+          const SizedBox(width: 8),
+          ChoiceChip(
+              label: const Text('Todos'),
+              selected: !pendientes,
+              onSelected: (_) => setState(() => pendientes = false)),
+        ]),
       ),
+      fila: (context, f, recargar) => tarjeta(f),
     );
   }
 }
@@ -330,35 +602,6 @@ class _SuspendidosState extends State<_Suspendidos> {
         avisar(context, r);
         setState(() => vez++);
       }
-    } catch (e) {
-      if (mounted) avisar(context, textoError(e));
-    }
-  }
-
-  Future<void> cambiarAdmin() async {
-    final id = TextEditingController();
-    final r = await showDialog<String>(
-      context: context,
-      builder: (dialogo) => AlertDialog(
-        title: const Text('Admin por ID'),
-        content: TextField(
-            controller: id,
-            keyboardType: TextInputType.number,
-            maxLength: 8,
-            decoration: const InputDecoration(labelText: 'ID de 8 números')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogo), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(dialogo, 'si'), child: const Text('Nombrar admin')),
-          TextButton(onPressed: () => Navigator.pop(dialogo, 'no'), child: const Text('Quitar admin')),
-        ],
-      ),
-    );
-    final c = id.text;
-    id.dispose();
-    if (r == null) return;
-    try {
-      final nombre = await db.rpc('mega_poner_admin', params: {'c': c, 'valor': r == 'si'}) as String;
-      if (mounted) avisar(context, r == 'si' ? '$nombre ahora es admin' : '$nombre ya no es admin');
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -428,9 +671,6 @@ class _SuspendidosState extends State<_Suspendidos> {
           Boton('Suspender por ID', suspender, icono: Icons.gavel),
           const SizedBox(height: 8),
           Boton('Advertir por ID', advertir, icono: Icons.warning_amber),
-          const SizedBox(height: 8),
-          Boton('Nombrar o quitar admin (solo mega admin)', cambiarAdmin,
-              icono: Icons.admin_panel_settings),
         ]),
       ),
       fila: (context, f, recargar) => Card(
@@ -507,6 +747,186 @@ class _Sugerencias extends StatelessWidget {
                       child: const Text('Resuelta')),
               ]),
             ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+
+String _hace(String? iso) {
+  if (iso == null) return '';
+  final d = DateTime.now().difference(DateTime.parse(iso).toLocal());
+  if (d.inSeconds < 60) return 'hace ${d.inSeconds < 0 ? 0 : d.inSeconds} s';
+  if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
+  return 'hace ${d.inHours} h';
+}
+
+/// Solo mega admin: quién está conectado ahora mismo, sin importar su modo
+class _EnLinea extends StatelessWidget {
+  const _EnLinea();
+
+  @override
+  Widget build(BuildContext context) {
+    return _Lista(
+      rpc: 'mega_en_linea',
+      vacio: 'Nadie en línea ahora mismo (desliza hacia abajo para actualizar)',
+      encabezado: (filas) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+            '${filas.length} en línea · ves también a quien está en '
+            '"no molestar", "durmiendo" o invisible',
+            style: TextStyle(color: gris, fontSize: 12)),
+      ),
+      fila: (context, f, recargar) {
+        final modo = f['modo'] as String? ?? 'auto';
+        final (icono, color, texto) = switch (modo) {
+          'invisible' => (Icons.visibility_off, morado, 'invisible'),
+          'no_molestar' => (Icons.do_not_disturb_on, Colors.redAccent, 'no molestar'),
+          'durmiendo' => (Icons.bedtime, Colors.lightBlueAccent, 'durmiendo'),
+          _ => (Icons.circle, Colors.greenAccent, 'en línea'),
+        };
+        return Card(
+          color: tema.carta,
+          child: ListTile(
+            leading: Icon(icono, color: color),
+            title: Text('${f['nombre'] ?? '?'}',
+                style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
+            subtitle: Text(
+                'ID ${f['codigo'] ?? '-'} · $texto · ${_hace(f['visto'] as String?)}',
+                style: TextStyle(color: gris, fontSize: 12)),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Solo mega admin: lista de admins, nombrar y quitar
+class _Admins extends StatefulWidget {
+  const _Admins();
+
+  @override
+  State<_Admins> createState() => _AdminsState();
+}
+
+class _AdminsState extends State<_Admins> {
+  int vez = 0;
+
+  Future<void> cambiar(String c, bool valor) async {
+    try {
+      final nombre = await db.rpc('mega_poner_admin',
+          params: {'c': c, 'valor': valor}) as String;
+      if (mounted) {
+        avisar(context, valor ? '$nombre ahora es admin' : '$nombre ya no es admin');
+        setState(() => vez++);
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> nombrar() async {
+    final id = TextEditingController();
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Nombrar admin'),
+        content: TextField(
+            controller: id,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: const InputDecoration(labelText: 'ID de 8 números')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Nombrar')),
+        ],
+      ),
+    );
+    final c = id.text;
+    id.dispose();
+    if (seguir == true) await cambiar(c, true);
+  }
+
+  Future<void> quitar(Map<String, dynamic> f) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: Text('¿Quitar admin a ${f['nombre']}?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, false),
+              child: const Text('No')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogo, true),
+              child: const Text('Quitar')),
+        ],
+      ),
+    );
+    if (seguro == true) await cambiar('${f['codigo']}', false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _Lista(
+      key: ValueKey(vez),
+      rpc: 'mega_admins',
+      vacio: 'No hay admins',
+      arriba: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Boton('Nombrar admin por ID', nombrar,
+            icono: Icons.admin_panel_settings),
+      ),
+      fila: (context, f, recargar) => Card(
+        color: tema.carta,
+        child: ListTile(
+          leading: Icon(f['mega'] == true ? Icons.shield : Icons.security,
+              color: f['mega'] == true ? const Color(0xFFFFB84D) : morado),
+          title: Text('${f['nombre'] ?? '?'}',
+              style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
+          subtitle: Text(
+              'ID ${f['codigo'] ?? '-'}${f['mega'] == true ? ' · mega admin' : ''}',
+              style: TextStyle(color: gris, fontSize: 12)),
+          trailing: f['mega'] == true
+              ? null
+              : TextButton(
+                  onPressed: () => quitar(f), child: const Text('Quitar')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Solo mega admin: qué hizo cada admin
+class _Registro extends StatelessWidget {
+  const _Registro();
+
+  @override
+  Widget build(BuildContext context) {
+    return _Lista(
+      rpc: 'mega_registro',
+      vacio: 'Todavía no hay movimientos',
+      fila: (context, f, recargar) {
+        final quien = f['admin_nombre'] != null
+            ? '${f['admin_nombre']} (ID ${f['admin_codigo']})'
+            : 'Sistema';
+        final objetivo = f['objetivo_nombre'] != null
+            ? ' → ${f['objetivo_nombre']} (ID ${f['objetivo_codigo']})'
+            : '';
+        final detalle = (f['detalle'] as String?) ?? '';
+        return Card(
+          color: tema.carta,
+          child: ListTile(
+            title: Text('$quien: ${f['accion']}$objetivo',
+                style: TextStyle(color: plata, fontSize: 14)),
+            subtitle: Text(
+                '${fechaCorta(f['creado'] as String?)}${detalle.isEmpty ? '' : ' · $detalle'}',
+                style: TextStyle(color: gris, fontSize: 12)),
           ),
         );
       },
