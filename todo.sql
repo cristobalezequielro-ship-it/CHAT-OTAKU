@@ -3687,3 +3687,30 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 20: notificaciones push (tokens de los celulares) =====
+create table if not exists public.tokens_push (
+  token text primary key,
+  usuario uuid not null references auth.users on delete cascade,
+  actualizado timestamptz not null default now()
+);
+create index if not exists tokens_push_usuario_idx on public.tokens_push (usuario);
+alter table public.tokens_push enable row level security;
+revoke all on public.tokens_push from authenticated;
+
+-- El celular guarda su token; si el mismo celular entra con otra cuenta, el token pasa a esa cuenta
+create or replace function public.guardar_token(t text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if t is null or char_length(t) < 20 or char_length(t) > 400 then raise exception 'Token no válido'; end if;
+  insert into public.tokens_push (token, usuario) values (t, auth.uid())
+  on conflict (token) do update set usuario = auth.uid(), actualizado = now();
+end $$;
+create or replace function public.quitar_token(t text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.tokens_push where token = t and usuario = auth.uid();
+end $$;
+revoke execute on function public.guardar_token(text), public.quitar_token(text) from public;
+grant execute on function public.guardar_token(text), public.quitar_token(text) to authenticated;

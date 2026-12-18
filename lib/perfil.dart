@@ -19,6 +19,7 @@ import 'main.dart';
 import 'marcos.dart';
 import 'muro.dart';
 import 'mundo.dart';
+import 'notificaciones.dart';
 import 'notas.dart';
 import 'paises.dart';
 import 'privados.dart';
@@ -398,7 +399,10 @@ class _VerPerfilState extends State<VerPerfil> {
         if (mio)
           IconButton(
             tooltip: 'Cerrar sesión',
-            onPressed: () => db.auth.signOut(),
+            onPressed: () async {
+              await quitarNotificaciones();
+              await db.auth.signOut();
+            },
             icon: const Icon(Icons.logout),
           ),
       ]),

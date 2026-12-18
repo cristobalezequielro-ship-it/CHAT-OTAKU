@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'notificaciones.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -206,6 +207,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     buscarActualizacion();
+    iniciarNotificaciones();
     latir();
     latido = Timer.periodic(const Duration(seconds: 45), (_) => latir());
     entregas = db
