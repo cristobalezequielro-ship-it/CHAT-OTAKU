@@ -74,10 +74,18 @@ class _VerPerfilState extends State<VerPerfil> {
   }
 
   int vez = 0;
+  bool bloqueado = false;
 
   Future<void> cargar() async {
     vez++;
     try {
+      if (widget.id != widget.usuario.id) {
+        final b = await db
+            .from('bloqueos')
+            .select('bloqueado')
+            .eq('bloqueado', widget.id);
+        bloqueado = b.isNotEmpty;
+      }
       final filas =
           await db.rpc('perfil_publico', params: {'u': widget.id}) as List;
       datos = filas.isEmpty
@@ -118,6 +126,19 @@ class _VerPerfilState extends State<VerPerfil> {
     if (mounted) setState(() => ocupado = false);
   }
 
+  Future<void> desbloquearA(String nombre) async {
+    try {
+      await db.from('bloqueos').delete().eq('bloqueado', widget.id);
+      cambiosBloqueo.value++;
+      if (mounted) {
+        setState(() => bloqueado = false);
+        avisar(context, 'Desbloqueaste a $nombre');
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   Future<void> bloquear(String nombre) async {
     final seguro = await showDialog<bool>(
       context: context,
@@ -139,7 +160,10 @@ class _VerPerfilState extends State<VerPerfil> {
           .from('bloqueos')
           .insert({'bloqueado': widget.id, 'nombre': nombre});
       cambiosBloqueo.value++;
-      if (mounted) Navigator.pop(context);
+      if (mounted) {
+        setState(() => bloqueado = true);
+        avisar(context, 'Bloqueaste a $nombre. Aquí mismo puedes desbloquearlo');
+      }
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -343,7 +367,11 @@ class _VerPerfilState extends State<VerPerfil> {
                                 DiarioAjeno(
                                     dueno: widget.id, nombre: nombre))),
                       Sello(Icons.flag, 'Reportar', reportar),
-                      Sello(Icons.block, 'Bloquear', () => bloquear(nombre)),
+                      bloqueado
+                          ? Sello(Icons.lock_open, 'Desbloquear',
+                              () => desbloquearA(nombre))
+                          : Sello(Icons.block, 'Bloquear',
+                              () => bloquear(nombre)),
                     ],
             ),
             if (descripcion.isNotEmpty) ...[
