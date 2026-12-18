@@ -3915,3 +3915,46 @@ end $$;
 drop trigger if exists star_por_comentario on public.comentarios_perfil;
 create trigger star_por_comentario after insert on public.comentarios_perfil
   for each row execute function public.star_por_comentario();
+
+-- ===== version 23: un celular con cuenta suspendida no puede crear otra cuenta nueva =====
+-- Se guarda solo un resumen (hash) del identificador del celular, nunca el identificador original.
+create table if not exists public.dispositivos (
+  huella text not null,
+  usuario uuid not null references auth.users on delete cascade,
+  visto timestamptz not null default now(),
+  primary key (huella, usuario)
+);
+create index if not exists dispositivos_usuario_idx on public.dispositivos (usuario);
+alter table public.dispositivos enable row level security;
+revoke all on public.dispositivos from authenticated;
+
+create or replace function public.registrar_dispositivo(h text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare r text;
+begin
+  if auth.uid() is null then raise exception 'Entra primero'; end if;
+  if h is null or char_length(h) < 8 or char_length(h) > 80 then raise exception 'Identificador no válido'; end if;
+  r := encode(sha256(convert_to(h, 'utf8')), 'hex');
+  insert into public.dispositivos (huella, usuario) values (r, auth.uid())
+  on conflict (huella, usuario) do update set visto = now();
+end $$;
+revoke execute on function public.registrar_dispositivo(text) from public;
+grant execute on function public.registrar_dispositivo(text) to authenticated;
+
+-- Al crear un perfil nuevo: si en ese celular hay otra cuenta suspendida (o vetada), no se puede
+create or replace function public.revisar_dispositivo_nuevo() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (
+    select 1 from public.dispositivos mio
+    join public.dispositivos otro on otro.huella = mio.huella and otro.usuario <> mio.usuario
+    join public.suspensiones s on s.usuario = otro.usuario and s.hasta > now()
+    where mio.usuario = new.id
+  ) then
+    raise exception 'Este celular tiene una cuenta suspendida. Podrás crear otra cuando termine la suspensión';
+  end if;
+  return new;
+end $$;
+drop trigger if exists revisar_dispositivo_nuevo on public.perfiles;
+create trigger revisar_dispositivo_nuevo before insert on public.perfiles
+  for each row execute function public.revisar_dispositivo_nuevo();

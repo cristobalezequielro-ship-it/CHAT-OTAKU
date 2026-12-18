@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'cuenta.dart';
+import 'huella.dart';
 import 'notificaciones.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -208,6 +209,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     buscarActualizacion();
+    registrarDispositivo();
     iniciarNotificaciones();
     WidgetsBinding.instance.addPostFrameCallback((_) => mostrarAdvertencias(context));
     latir();
