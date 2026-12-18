@@ -51,9 +51,15 @@ String _rareza(String r) =>
 /// Mascota dibujada con formas simples (original, sin personajes de nadie)
 class Mascota extends StatefulWidget {
   const Mascota(this.especie,
-      {super.key, this.lado = 80, this.animada = true, this.sombrero, this.gafas});
+      {super.key,
+      this.lado = 80,
+      this.animada = true,
+      this.sombrero,
+      this.gafas,
+      this.animo = 1});
   final String especie;
   final String? sombrero, gafas;
+  final double animo;
   final double lado;
   final bool animada;
 
@@ -84,14 +90,16 @@ class _MascotaState extends State<Mascota> with SingleTickerProviderStateMixin {
       animation: mov,
       builder: (_, __) => CustomPaint(
         size: Size(widget.lado, widget.lado),
-        painter: _PintorMascota(widget.especie, mov.value, widget.sombrero, widget.gafas),
+        painter: _PintorMascota(
+            widget.especie, mov.value, widget.sombrero, widget.gafas, widget.animo),
       ),
     );
   }
 }
 
 class _PintorMascota extends CustomPainter {
-  _PintorMascota(this.especie, this.t, this.sombrero, this.gafas);
+  _PintorMascota(this.especie, this.t, this.sombrero, this.gafas, this.animo);
+  final double animo;
   final String? sombrero, gafas;
   final String especie;
   final double t;
@@ -285,7 +293,7 @@ class _PintorMascota extends CustomPainter {
     }
     final boca = Path()
       ..moveTo(centro.dx - r * 0.18, oy + r * 0.35)
-      ..quadraticBezierTo(centro.dx, oy + r * 0.55, centro.dx + r * 0.18, oy + r * 0.35);
+      ..quadraticBezierTo(centro.dx, oy + r * (0.25 + 0.3 * animo), centro.dx + r * 0.18, oy + r * 0.35);
     c.drawPath(
         boca,
         Paint()
@@ -412,7 +420,11 @@ class _PintorMascota extends CustomPainter {
 
   @override
   bool shouldRepaint(_PintorMascota old) =>
-      old.t != t || old.especie != especie || old.sombrero != sombrero || old.gafas != gafas;
+      old.t != t ||
+      old.especie != especie ||
+      old.sombrero != sombrero ||
+      old.gafas != gafas ||
+      old.animo != animo;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,6 +441,8 @@ class PantallaMundo extends StatefulWidget {
 class _PantallaMundoState extends State<PantallaMundo> {
   int monedas = 0;
   int gemas = 0;
+  DateTime? ultimaComida;
+  DateTime? ultimoMimo;
   String? sombrero;
   String? gafas;
   Set<String> misAccesorios = {};
@@ -464,7 +478,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
       final id = db.auth.currentUser!.id;
       final p = await db
           .from('perfiles')
-          .select('monedas, gemas, mascota, mascota_sombrero, mascota_gafas, ultimo_diario')
+          .select('monedas, gemas, mascota, mascota_sombrero, mascota_gafas, ultimo_diario, ultima_comida, ultimo_mimo')
           .eq('id', id)
           .maybeSingle();
       final m = await db.from('mascotas_dueno').select('especie') as List;
@@ -482,6 +496,8 @@ class _PantallaMundoState extends State<PantallaMundo> {
       setState(() {
         monedas = (p?['monedas'] as num?)?.toInt() ?? 0;
         gemas = (p?['gemas'] as num?)?.toInt() ?? 0;
+        ultimaComida = DateTime.tryParse('${p?['ultima_comida'] ?? ''}');
+        ultimoMimo = DateTime.tryParse('${p?['ultimo_mimo'] ?? ''}');
         sombrero = p?['mascota_sombrero'] as String?;
         gafas = p?['mascota_gafas'] as String?;
         catMascotas = [for (final x in cm) Map<String, dynamic>.from(x as Map)];
@@ -513,6 +529,15 @@ class _PantallaMundoState extends State<PantallaMundo> {
     await cargar();
     if (mounted) setState(() => ocupado = false);
   }
+
+  // 1 = recién atendida, 0 = hace un día o más
+  double nivel(DateTime? cuando) {
+    if (cuando == null) return 0;
+    final horas = DateTime.now().difference(cuando).inMinutes / 60;
+    return (1 - horas / 24).clamp(0.0, 1.0).toDouble();
+  }
+
+  double get animo => (nivel(ultimaComida) + nivel(ultimoMimo)) / 2;
 
   bool get hoyReclamado {
     final u = ultimo;
@@ -696,6 +721,46 @@ class _PantallaMundoState extends State<PantallaMundo> {
                           style: TextStyle(color: gris, fontSize: 12)),
                     ),
                 ]),
+                if (puesta != null)
+                  tarjeta([
+                    Text('Cuida a tu mascota', style: titulo(18)),
+                    const SizedBox(height: 8),
+                    Center(
+                        child: Mascota(puesta!,
+                            lado: 120, sombrero: sombrero, gafas: gafas, animo: animo)),
+                    const SizedBox(height: 8),
+                    Text('Hambre', style: TextStyle(color: gris, fontSize: 12)),
+                    LinearProgressIndicator(value: nivel(ultimaComida), minHeight: 8),
+                    const SizedBox(height: 8),
+                    Text('Cariño', style: TextStyle(color: gris, fontSize: 12)),
+                    LinearProgressIndicator(value: nivel(ultimoMimo), minHeight: 8),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(
+                        child: FilledButton.tonal(
+                          onPressed: ocupado
+                              ? null
+                              : () => hacer(() async {
+                                    await db.rpc('dar_comida');
+                                  }),
+                          child: const Text('Dar de comer (5 🪙)'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.tonal(
+                          onPressed: ocupado
+                              ? null
+                              : () => hacer(() async {
+                                    await db.rpc('dar_mimo');
+                                  }),
+                          child: const Text('Mimar (gratis)'),
+                        ),
+                      ),
+                    ]),
+                    Text('Comida cada hora, mimos cada 30 min. Si la descuidas se pone triste (todos lo ven en tu perfil).',
+                        style: TextStyle(color: gris, fontSize: 11)),
+                  ]),
                 tarjeta([
                   Text('Catálogo de mascotas', style: titulo(18)),
                   Text('Compra directa, sin azar. Las que dicen 💎 solo se compran con gemas.',
@@ -1138,6 +1203,7 @@ class MascotaPerfil extends StatefulWidget {
 
 class _MascotaPerfilState extends State<MascotaPerfil> {
   String? especie, sombrero, gafas;
+  double animo = 1;
 
   @override
   void initState() {
@@ -1151,6 +1217,7 @@ class _MascotaPerfilState extends State<MascotaPerfil> {
             especie = m['especie'] as String?;
             sombrero = m['sombrero'] as String?;
             gafas = m['gafas'] as String?;
+            animo = (m['animo'] as num?)?.toDouble() ?? 1;
           });
         }
       } catch (_) {}
@@ -1161,7 +1228,7 @@ class _MascotaPerfilState extends State<MascotaPerfil> {
   Widget build(BuildContext context) {
     final e = especie;
     if (e == null) return const SizedBox.shrink();
-    return Mascota(e, lado: 64, sombrero: sombrero, gafas: gafas);
+    return Mascota(e, lado: 64, sombrero: sombrero, gafas: gafas, animo: animo);
   }
 }
 
@@ -1920,4 +1987,59 @@ class _PintorCarriles extends CustomPainter {
 
   @override
   bool shouldRepaint(_PintorCarriles old) => true;
+}
+
+
+/// Insignias que la persona ganó sola (se ven en su perfil)
+class InsigniasPerfil extends StatefulWidget {
+  const InsigniasPerfil({super.key, required this.id});
+  final String id;
+
+  @override
+  State<InsigniasPerfil> createState() => _InsigniasPerfilState();
+}
+
+const _iconosInsignia = {
+  'pionero': Icons.rocket_launch,
+  'racha': Icons.local_fire_department,
+  'campeon': Icons.emoji_events,
+  'top3': Icons.military_tech,
+  'coleccion': Icons.pets,
+  'jugador': Icons.sports_esports,
+};
+
+class _InsigniasPerfilState extends State<InsigniasPerfil> {
+  List<Map<String, dynamic>> lista = [];
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      try {
+        final r = await db.rpc('insignias_de', params: {'u': widget.id}) as List;
+        if (mounted) {
+          setState(() => lista = [for (final x in r) Map<String, dynamic>.from(x as Map)]);
+        }
+      } catch (_) {}
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (lista.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+        for (final i in lista)
+          Tooltip(
+            message: i['nombre'] as String,
+            child: Chip(
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(_iconosInsignia[i['clave']] ?? Icons.star, size: 16, color: morado),
+              label: Text(i['nombre'] as String, style: const TextStyle(fontSize: 11)),
+            ),
+          ),
+      ]),
+    );
+  }
 }

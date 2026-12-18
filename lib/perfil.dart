@@ -351,6 +351,7 @@ class _VerPerfilState extends State<VerPerfil> {
                   textAlign: TextAlign.center,
                   style: titulo(16).copyWith(color: plata)),
             ],
+            InsigniasPerfil(key: ValueKey('ins$vez${widget.id}'), id: widget.id),
             const SizedBox(height: 18),
             Galeria(dueno: widget.id, mio: mio, vez: vez),
             const SizedBox(height: 18),

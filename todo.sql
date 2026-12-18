@@ -3636,6 +3636,7 @@ begin
 end $$;
 
 -- Mascota con accesorios, para mostrarla en perfiles
+drop function if exists public.mascota_completa(uuid);
 create or replace function public.mascota_completa(u uuid)
 returns table (especie text, sombrero text, gafas text)
 language sql stable security definer set search_path = '' as $$
@@ -3729,3 +3730,75 @@ create policy "mis ajustes push" on public.ajustes_push for all to authenticated
 revoke all on public.ajustes_push from authenticated;
 grant select on public.ajustes_push to authenticated;
 grant insert (usuario, privados, general), update (privados, general) on public.ajustes_push to authenticated;
+
+-- ===== version 22: cuidar a la mascota e insignias =====
+alter table public.perfiles add column if not exists ultima_comida timestamptz;
+alter table public.perfiles add column if not exists ultimo_mimo timestamptz;
+
+-- Dar de comer: 5 monedas, una vez por hora
+create or replace function public.dar_comida() returns void
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles;
+begin
+  select * into p from public.perfiles where id = auth.uid() for update;
+  if not found or p.mascota is null then raise exception 'Primero elige una mascota'; end if;
+  if p.ultima_comida is not null and p.ultima_comida > now() - interval '1 hour' then
+    raise exception 'Todavía no tiene hambre (espera un rato)';
+  end if;
+  if p.monedas < 5 then raise exception 'Te faltan monedas (cuesta 5)'; end if;
+  update public.perfiles set monedas = monedas - 5, ultima_comida = now() where id = auth.uid();
+end $$;
+
+-- Mimar: gratis, cada 30 minutos
+create or replace function public.dar_mimo() returns void
+language plpgsql security definer set search_path = '' as $$
+declare p public.perfiles;
+begin
+  select * into p from public.perfiles where id = auth.uid() for update;
+  if not found or p.mascota is null then raise exception 'Primero elige una mascota'; end if;
+  if p.ultimo_mimo is not null and p.ultimo_mimo > now() - interval '30 minutes' then
+    raise exception 'Ya la mimaste hace poco';
+  end if;
+  update public.perfiles set ultimo_mimo = now() where id = auth.uid();
+end $$;
+
+-- La mascota ahora incluye su animo (0 triste a 1 feliz) para que otros la vean
+drop function if exists public.mascota_completa(uuid);
+create or replace function public.mascota_completa(u uuid)
+returns table (especie text, sombrero text, gafas text, animo numeric)
+language sql stable security definer set search_path = '' as $$
+  select p.mascota, p.mascota_sombrero, p.mascota_gafas,
+    round((1 - 0.5 * least(coalesce(extract(epoch from (now() - p.ultima_comida)) / 86400, 1), 1)
+             - 0.5 * least(coalesce(extract(epoch from (now() - p.ultimo_mimo)) / 86400, 1), 1))::numeric, 2)
+  from public.perfiles p
+  where p.id = u and p.mascota is not null and not public.bloqueo_entre(auth.uid(), u);
+$$;
+
+-- Insignias que se ganan solas
+create or replace function public.insignias_de(u uuid) returns table (clave text, nombre text)
+language sql stable security definer set search_path = '' as $$
+  select i.clave, i.nombre from (
+    select 'pionero' as clave, 'Pionero de la beta' as nombre
+      where exists (select 1 from auth.users a where a.id = u and a.created_at < '2027-01-15'::timestamptz)
+    union all select 'racha', 'Racha de 7 días'
+      where exists (select 1 from public.perfiles p where p.id = u and p.racha_diaria >= 7)
+    union all select 'campeon', 'Campeón semanal'
+      where exists (select 1 from public.premios_semana s where s.usuario = u and s.puesto = 1)
+    union all select 'top3', 'Top 3 semanal'
+      where exists (select 1 from public.premios_semana s where s.usuario = u)
+    union all select 'coleccion', 'Coleccionista (8+ mascotas)'
+      where (select count(*) from public.mascotas_dueno d where d.usuario = u) >= 8
+    union all select 'jugador', 'Jugador (50+ partidas)'
+      where (select count(*) from public.partidas q where q.usuario = u and q.fin is not null) >= 50
+  ) i
+  where not public.bloqueo_entre(auth.uid(), u);
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['dar_comida()', 'dar_mimo()', 'mascota_completa(uuid)', 'insignias_de(uuid)'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;

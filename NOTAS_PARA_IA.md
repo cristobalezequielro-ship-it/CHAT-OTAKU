@@ -106,3 +106,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 ## v0.1.39
 - todo.sql v19: gemas (solo premio top3 semanal: reclamar_premios), catalogo de mascotas con precio (comprar_mascota), kitsune (solo gemas), accesorios (comprar_accesorio/poner_accesorio), mascota_completa, juego 'carriles'. mundo.dart: catalogo, personalizador, JuegoCarriles, MascotaPerfil con accesorios.
 - Pendiente: notificaciones push (Firebase), intercambio de mascotas (riesgo estafas/menores), monedas premium de pago.
+
+## v0.1.42
+- todo.sql v21 (ajustes_push) y v22: dar_comida, dar_mimo, mascota_completa con animo (cara triste/feliz), insignias_de. Perfil muestra insignias; Mundo: tarjeta 'Cuida a tu mascota'. Edge function enviar-push maneja privados y mensajes(general) y marca entregado.
