@@ -3714,3 +3714,18 @@ begin
 end $$;
 revoke execute on function public.guardar_token(text), public.quitar_token(text) from public;
 grant execute on function public.guardar_token(text), public.quitar_token(text) to authenticated;
+
+-- ===== version 21: que notificaciones del celular quiero =====
+create table if not exists public.ajustes_push (
+  usuario uuid primary key default auth.uid() references auth.users on delete cascade,
+  privados boolean not null default true,
+  general boolean not null default false,
+  ultimo_general timestamptz
+);
+alter table public.ajustes_push enable row level security;
+drop policy if exists "mis ajustes push" on public.ajustes_push;
+create policy "mis ajustes push" on public.ajustes_push for all to authenticated
+  using (usuario = (select auth.uid())) with check (usuario = (select auth.uid()));
+revoke all on public.ajustes_push from authenticated;
+grant select on public.ajustes_push to authenticated;
+grant insert (usuario, privados, general), update (privados, general) on public.ajustes_push to authenticated;

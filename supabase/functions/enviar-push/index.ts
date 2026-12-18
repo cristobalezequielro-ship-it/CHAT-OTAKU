@@ -33,49 +33,92 @@ async function tokenGoogle(): Promise<string> {
   return (await r.json()).access_token;
 }
 
+async function mandar(token: string, acceso: string, titulo: string, cuerpo: string): Promise<boolean> {
+  const r = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${cuenta.project_id}/messages:send`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${acceso}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: { token, notification: { title: titulo, body: cuerpo }, android: { priority: "HIGH" } },
+      }),
+    },
+  );
+  if (r.status === 404) await supabase.from("tokens_push").delete().eq("token", token);
+  if (!r.ok) console.log("FCM respondio", r.status, await r.text());
+  return r.ok;
+}
+
+// ¿esta persona tiene "no molestar" o "durmiendo"?
+async function noMolestar(id: string): Promise<boolean> {
+  const { data } = await supabase.from("presencia").select("modo").eq("usuario", id).maybeSingle();
+  return data?.modo === "no_molestar" || data?.modo === "durmiendo";
+}
+
+async function bloqueados(a: string, b: string): Promise<boolean> {
+  const { data } = await supabase.from("bloqueos").select("quien")
+    .or(`and(quien.eq.${a},bloqueado.eq.${b}),and(quien.eq.${b},bloqueado.eq.${a})`).limit(1);
+  return !!(data && data.length);
+}
+
 Deno.serve(async (req) => {
   if (req.headers.get("x-secreto") !== Deno.env.get("WEBHOOK_SECRETO")) {
     return new Response("no autorizado", { status: 401 });
   }
-  const { record } = await req.json();
-  if (!record?.de || !record?.para) return new Response("sin datos");
+  const { table, record } = await req.json();
+  console.log("webhook de", table);
+  if (!record) return new Response("sin datos");
 
-  // no avisar si bloqueó o silenció a quien escribe
-  const { data: bloq } = await supabase.from("bloqueos").select("quien")
-    .or(`and(quien.eq.${record.para},bloqueado.eq.${record.de}),and(quien.eq.${record.de},bloqueado.eq.${record.para})`)
-    .limit(1);
-  if (bloq && bloq.length) return new Response("bloqueado");
-  const { data: sil } = await supabase.from("silenciados").select("quien")
-    .eq("quien", record.para).eq("otro", record.de).limit(1);
-  if (sil && sil.length) return new Response("silenciado");
-
-  const { data: tokens } = await supabase.from("tokens_push").select("token").eq("usuario", record.para);
-  if (!tokens || !tokens.length) return new Response("sin tokens");
-  const { data: quien } = await supabase.from("perfiles").select("nombre").eq("id", record.de).maybeSingle();
-
-  const cuerpo = record.tipo
-    ? "Te mandó un archivo"
-    : (record.sticker ? "Te mandó un sticker" : String(record.texto ?? "").slice(0, 80));
-  const acceso = await tokenGoogle();
-  for (const { token } of tokens) {
-    const r = await fetch(
-      `https://fcm.googleapis.com/v1/projects/${cuenta.project_id}/messages:send`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${acceso}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token,
-            notification: { title: quien?.nombre ?? "Chat Otaku", body: cuerpo },
-            android: { priority: "HIGH" },
-          },
-        }),
-      },
-    );
-    if (r.status === 404) {
-      // token que ya no existe: se borra
-      await supabase.from("tokens_push").delete().eq("token", token);
+  if (table === "privados") {
+    if (!record.de || !record.para) return new Response("sin datos");
+    const { data: aj } = await supabase.from("ajustes_push").select("privados").eq("usuario", record.para).maybeSingle();
+    if (aj && aj.privados === false) return new Response("apagado");
+    if (await bloqueados(record.para, record.de)) return new Response("bloqueado");
+    const { data: sil } = await supabase.from("silenciados").select("quien")
+      .eq("quien", record.para).eq("otro", record.de).limit(1);
+    if (sil && sil.length) return new Response("silenciado");
+    if (await noMolestar(record.para)) return new Response("no molestar");
+    const { data: tokens } = await supabase.from("tokens_push").select("token").eq("usuario", record.para);
+    if (!tokens || !tokens.length) { console.log("sin tokens para", record.para); return new Response("sin tokens"); }
+    const { data: quien } = await supabase.from("perfiles").select("nombre").eq("id", record.de).maybeSingle();
+    const cuerpo = record.tipo
+      ? "Te mandó un archivo"
+      : (record.sticker ? "Te mandó un sticker" : String(record.texto ?? "").slice(0, 80));
+    const acceso = await tokenGoogle();
+    let alguno = false;
+    for (const { token } of tokens) {
+      if (await mandar(token, acceso, quien?.nombre ?? "Chat Otaku", cuerpo)) alguno = true;
     }
+    // si el aviso llegó al celular, el mensaje cuenta como "entregado" (segunda palomita)
+    if (alguno && record.id) await supabase.from("privados").update({ entregado: true }).eq("id", record.id);
+    return new Response("ok");
   }
-  return new Response("ok");
+
+  if (table === "mensajes") {
+    if (record.sistema || record.borrado) return new Response("nada que avisar");
+    if (record.archivo && record.aprobado === false) return new Response("foto en revision");
+    const { data: quien } = await supabase.from("perfiles").select("nombre").eq("id", record.autor).maybeSingle();
+    const cuerpo = record.archivo
+      ? "mandó una foto"
+      : (record.sticker ? "mandó un sticker" : String(record.texto ?? "").slice(0, 80));
+    // quienes pidieron avisos del general y no han recibido uno en los últimos 5 minutos
+    const hace5 = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { data: quienes } = await supabase.from("ajustes_push").select("usuario")
+      .eq("general", true).neq("usuario", record.autor)
+      .or(`ultimo_general.is.null,ultimo_general.lt.${hace5}`).limit(300);
+    if (!quienes || !quienes.length) return new Response("nadie");
+    const acceso = await tokenGoogle();
+    for (const { usuario } of quienes) {
+      if (await bloqueados(usuario, record.autor) || await noMolestar(usuario)) continue;
+      const { data: tokens } = await supabase.from("tokens_push").select("token").eq("usuario", usuario);
+      if (!tokens || !tokens.length) continue;
+      let alguno = false;
+      for (const { token } of tokens) {
+        if (await mandar(token, acceso, "Chat general", `${quien?.nombre ?? "Alguien"}: ${cuerpo}`)) alguno = true;
+      }
+      if (alguno) await supabase.from("ajustes_push").update({ ultimo_general: new Date().toISOString() }).eq("usuario", usuario);
+    }
+    return new Response("ok");
+  }
+  return new Response("tabla no esperada");
 });

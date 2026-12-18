@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'notificaciones.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'estilo.dart';
@@ -116,6 +117,8 @@ class AjustesAvisos extends StatefulWidget {
 
 class _AjustesAvisosState extends State<AjustesAvisos> {
   Map<String, bool>? ajustes;
+  bool pushPrivados = true;
+  bool pushGeneral = false;
 
   @override
   void initState() {
@@ -126,12 +129,31 @@ class _AjustesAvisosState extends State<AjustesAvisos> {
   Future<void> cargar() async {
     try {
       final fila = await db.from('ajustes_avisos').select().maybeSingle();
+      final push = await db.from('ajustes_push').select().maybeSingle();
       if (mounted) {
+        pushPrivados = push == null ? true : push['privados'] as bool;
+        pushGeneral = push == null ? false : push['general'] as bool;
         setState(() => ajustes = {
               for (final k in textosAjuste.keys)
                 k: fila == null ? true : fila[k] as bool,
             });
       }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> cambiarPush(bool privados, bool general) async {
+    setState(() {
+      pushPrivados = privados;
+      pushGeneral = general;
+    });
+    try {
+      await db.from('ajustes_push').upsert({
+        'usuario': db.auth.currentUser!.id,
+        'privados': privados,
+        'general': general,
+      });
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -157,6 +179,34 @@ class _AjustesAvisosState extends State<AjustesAvisos> {
       body: a == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Text('Notificaciones del celular (cuando la app está cerrada)',
+                    style: titulo(16)),
+              ),
+              ValueListenableBuilder<String>(
+                valueListenable: estadoNotificaciones,
+                builder: (_, estado, __) => Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Text(estado, style: TextStyle(color: gris, fontSize: 12)),
+                ),
+              ),
+              SwitchListTile(
+                title: const Text('Mensajes privados'),
+                value: pushPrivados,
+                onChanged: (v) => cambiarPush(v, pushGeneral),
+              ),
+              SwitchListTile(
+                title: const Text('Chat general'),
+                subtitle: const Text('Como máximo 1 aviso cada 5 minutos'),
+                value: pushGeneral,
+                onChanged: (v) => cambiarPush(pushPrivados, v),
+              ),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Text('Avisos dentro de la app (campana)', style: titulo(16)),
+              ),
               for (final entrada in textosAjuste.entries)
                 SwitchListTile(
                   title: Text(entrada.value),
