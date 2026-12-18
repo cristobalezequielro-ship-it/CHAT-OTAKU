@@ -81,3 +81,24 @@ List<Widget> opcionesCuenta(BuildContext context, BuildContext hoja) => [
         },
       ),
     ];
+
+/// Al abrir la app: muestra las advertencias nuevas del equipo
+Future<void> mostrarAdvertencias(BuildContext context) async {
+  try {
+    final r = await db.rpc('mis_advertencias_nuevas') as List;
+    if (r.isEmpty || !context.mounted) return;
+    final cuantas = (r.first as Map)['cuantas'];
+    final motivos = [for (final x in r) '• ${(x as Map)['motivo']}'].join('\n');
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Advertencia del equipo'),
+        content: Text('$motivos\n\nLlevas $cuantas de 3 advertencias en las últimas 7 horas. '
+            'Si llegas a 3, tu cuenta se suspende 72 horas.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Entendido')),
+        ],
+      ),
+    );
+  } catch (_) {}
+}

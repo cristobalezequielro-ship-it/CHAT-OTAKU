@@ -733,7 +733,9 @@ class Avatar extends StatelessWidget {
       this.url,
       required this.color,
       this.radio = 20,
-      this.marco = 'ninguno'});
+      this.marco = 'ninguno',
+      this.ampliable = false});
+  final bool ampliable;
   final String marco;
   final String? ruta;
   final String? url;
@@ -762,8 +764,32 @@ class Avatar extends StatelessWidget {
             : null,
       ),
     );
-    if (marco == 'ninguno') return foto;
-    return MarcoAnimado(tipo: marco, radio: radio, child: foto);
+    final Widget resultado =
+        marco == 'ninguno' ? foto : MarcoAnimado(tipo: marco, radio: radio, child: foto);
+    if (!ampliable || direccion == null) return resultado;
+    return GestureDetector(
+      onTap: () => showDialog<void>(
+        context: context,
+        barrierColor: Colors.black87,
+        builder: (d) => GestureDetector(
+          onTap: () => Navigator.pop(d),
+          child: Center(
+            child: InteractiveViewer(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Image(
+                  image: CachedNetworkImageProvider(direccion),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image, color: Colors.white54, size: 64),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      child: resultado,
+    );
   }
 }
 

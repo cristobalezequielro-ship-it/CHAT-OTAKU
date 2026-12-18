@@ -293,6 +293,77 @@ class _Suspendidos extends StatefulWidget {
 class _SuspendidosState extends State<_Suspendidos> {
   int vez = 0;
 
+  Future<void> advertir() async {
+    final id = TextEditingController();
+    final motivo = TextEditingController();
+    final seguir = await showDialog<bool>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Advertir por ID'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: id,
+              keyboardType: TextInputType.number,
+              maxLength: 8,
+              decoration: const InputDecoration(labelText: 'ID de 8 números')),
+          TextField(
+              controller: motivo,
+              maxLength: 200,
+              decoration: const InputDecoration(labelText: 'Motivo (lo verá la persona)')),
+          const Text('3 advertencias en menos de 7 horas = suspensión de 72 horas.',
+              style: TextStyle(fontSize: 12)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogo, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(dialogo, true), child: const Text('Advertir')),
+        ],
+      ),
+    );
+    final c = id.text;
+    final m = motivo.text;
+    id.dispose();
+    motivo.dispose();
+    if (seguir != true) return;
+    try {
+      final r = await db.rpc('admin_advertir', params: {'c': c, 'm': m}) as String;
+      if (mounted) {
+        avisar(context, r);
+        setState(() => vez++);
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> cambiarAdmin() async {
+    final id = TextEditingController();
+    final r = await showDialog<String>(
+      context: context,
+      builder: (dialogo) => AlertDialog(
+        title: const Text('Admin por ID'),
+        content: TextField(
+            controller: id,
+            keyboardType: TextInputType.number,
+            maxLength: 8,
+            decoration: const InputDecoration(labelText: 'ID de 8 números')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogo), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(dialogo, 'si'), child: const Text('Nombrar admin')),
+          TextButton(onPressed: () => Navigator.pop(dialogo, 'no'), child: const Text('Quitar admin')),
+        ],
+      ),
+    );
+    final c = id.text;
+    id.dispose();
+    if (r == null) return;
+    try {
+      final nombre = await db.rpc('mega_poner_admin', params: {'c': c, 'valor': r == 'si'}) as String;
+      if (mounted) avisar(context, r == 'si' ? '$nombre ahora es admin' : '$nombre ya no es admin');
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   Future<void> suspender() async {
     final id = TextEditingController();
     final horas = TextEditingController(text: '24');
@@ -311,7 +382,7 @@ class _SuspendidosState extends State<_Suspendidos> {
               controller: horas,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
-                  labelText: 'Horas (0 = para siempre)')),
+                  labelText: 'Horas (admins: máximo 1; mega admin: 0 = para siempre)')),
           TextField(
               controller: motivo,
               decoration: const InputDecoration(labelText: 'Motivo')),
@@ -353,7 +424,14 @@ class _SuspendidosState extends State<_Suspendidos> {
       vacio: 'Nadie está suspendido',
       arriba: Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Boton('Suspender por ID', suspender, icono: Icons.gavel),
+        child: Column(children: [
+          Boton('Suspender por ID', suspender, icono: Icons.gavel),
+          const SizedBox(height: 8),
+          Boton('Advertir por ID', advertir, icono: Icons.warning_amber),
+          const SizedBox(height: 8),
+          Boton('Nombrar o quitar admin (solo mega admin)', cambiarAdmin,
+              icono: Icons.admin_panel_settings),
+        ]),
       ),
       fila: (context, f, recargar) => Card(
         color: tema.carta,

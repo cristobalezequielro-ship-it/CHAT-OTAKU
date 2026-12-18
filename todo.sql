@@ -3802,3 +3802,116 @@ begin
     execute 'grant execute on function public.' || f || ' to authenticated';
   end loop;
 end $$;
+
+-- ===== version 22: mega admin, advertencias (3 en 7 horas = suspension), "star" en comentarios =====
+alter table public.perfiles add column if not exists mega boolean not null default false;
+revoke insert (mega), update (mega) on public.perfiles from authenticated;
+
+create or replace function public.soy_mega() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select mega from public.perfiles where id = auth.uid()), false);
+$$;
+revoke execute on function public.soy_mega() from public;
+grant execute on function public.soy_mega() to authenticated;
+
+-- Los admins normales solo pueden suspender hasta 1 hora; el mega admin sin limite (0 = para siempre)
+create or replace function public.admin_suspender(c text, horas integer, m text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u public.perfiles;
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  if not public.soy_mega() and (horas <= 0 or horas > 1) then
+    raise exception 'Los admins solo pueden suspender hasta 1 hora. Para más tiempo, avisa al mega admin';
+  end if;
+  select * into u from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if u.admin then raise exception 'No puedes suspender a otro admin'; end if;
+  insert into public.suspensiones (usuario, hasta, motivo)
+  values (u.id, case when horas <= 0 then 'infinity'::timestamptz else now() + make_interval(hours => horas) end,
+    coalesce(nullif(trim(m), ''), 'Decisión del admin'))
+  on conflict (usuario) do update set hasta = excluded.hasta, motivo = excluded.motivo;
+  return u.nombre;
+end $$;
+
+-- Solo el mega admin nombra o quita admins (por ID de 8 numeros)
+create or replace function public.mega_poner_admin(c text, valor boolean) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u public.perfiles;
+begin
+  if not public.soy_mega() then raise exception 'Solo el mega admin puede hacer eso'; end if;
+  select * into u from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if u.mega then raise exception 'No se puede cambiar al mega admin'; end if;
+  update public.perfiles set admin = valor where id = u.id;
+  return u.nombre;
+end $$;
+
+-- Advertencias: 3 en menos de 7 horas = suspension automatica de 72 horas
+create table if not exists public.advertencias (
+  id bigint generated always as identity primary key,
+  usuario uuid not null references auth.users on delete cascade,
+  admin uuid,
+  motivo text not null,
+  visto boolean not null default false,
+  creado timestamptz not null default now()
+);
+create index if not exists advertencias_usuario_idx on public.advertencias (usuario, creado);
+alter table public.advertencias enable row level security;
+revoke all on public.advertencias from authenticated;
+
+create or replace function public.admin_advertir(c text, m text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare u public.perfiles; n integer;
+begin
+  if not public.soy_admin() then raise exception 'No eres admin'; end if;
+  if char_length(trim(coalesce(m, ''))) < 3 then raise exception 'Escribe el motivo'; end if;
+  select * into u from public.perfiles where codigo = trim(c);
+  if not found then raise exception 'No existe ese ID'; end if;
+  if u.admin then raise exception 'No puedes advertir a otro admin'; end if;
+  insert into public.advertencias (usuario, admin, motivo) values (u.id, auth.uid(), left(trim(m), 200));
+  select count(*) into n from public.advertencias where usuario = u.id and creado > now() - interval '7 hours';
+  if n >= 3 then
+    insert into public.suspensiones (usuario, hasta, motivo)
+    values (u.id, now() + interval '72 hours', '3 advertencias seguidas')
+    on conflict (usuario) do update set hasta = excluded.hasta, motivo = excluded.motivo;
+    return u.nombre || ' llegó a ' || n || ' advertencias y quedó suspendido 72 horas';
+  end if;
+  return u.nombre || ' tiene ' || n || ' de 3 advertencias (se cuentan las de las últimas 7 horas)';
+end $$;
+
+-- La persona ve sus advertencias nuevas al abrir la app
+create or replace function public.mis_advertencias_nuevas()
+returns table (motivo text, cuantas integer)
+language plpgsql security definer set search_path = '' as $$
+declare n integer;
+begin
+  select count(*) into n from public.advertencias where usuario = auth.uid() and creado > now() - interval '7 hours';
+  return query
+    select a.motivo, n from public.advertencias a where a.usuario = auth.uid() and not a.visto order by a.id;
+  update public.advertencias set visto = true where usuario = auth.uid() and not visto;
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['admin_suspender(text, integer, text)', 'mega_poner_admin(text, boolean)',
+      'admin_advertir(text, text)', 'mis_advertencias_nuevas()'] loop
+    execute 'revoke execute on function public.' || f || ' from public';
+    execute 'grant execute on function public.' || f || ' to authenticated';
+  end loop;
+end $$;
+
+-- Si comentas en un perfil solo "star" o "stars" (o la estrella), le das estrella (lo sigues)
+create or replace function public.star_por_comentario() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.autor <> new.perfil
+     and lower(trim(new.texto)) in ('star', 'stars', '⭐', '⭐️', 'estrella')
+     and not public.bloqueo_entre(new.autor, new.perfil) then
+    insert into public.seguidores (seguidor, seguido) values (new.autor, new.perfil) on conflict do nothing;
+  end if;
+  return new;
+end $$;
+drop trigger if exists star_por_comentario on public.comentarios_perfil;
+create trigger star_por_comentario after insert on public.comentarios_perfil
+  for each row execute function public.star_por_comentario();

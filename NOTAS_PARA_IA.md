@@ -109,3 +109,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v0.1.42
 - todo.sql v21 (ajustes_push) y v22: dar_comida, dar_mimo, mascota_completa con animo (cara triste/feliz), insignias_de. Perfil muestra insignias; Mundo: tarjeta 'Cuida a tu mascota'. Edge function enviar-push maneja privados y mensajes(general) y marca entregado.
+
+## v0.1.42
+- todo.sql v21 (ajustes_push) y v22: mega admin (perfiles.mega, soy_mega; admin_suspender max 1h para admins normales; mega_poner_admin), advertencias (admin_advertir: 3 en 7h = 72h suspension; mis_advertencias_nuevas), star por comentario ('star'/'stars'/estrella sigue al dueno del perfil). App: foto de perfil ampliable, botones Advertir / Nombrar admin en el panel, aviso de advertencias al abrir.
+- Mega admin se pone a mano: update public.perfiles set mega = true, admin = true where codigo = 'ID';

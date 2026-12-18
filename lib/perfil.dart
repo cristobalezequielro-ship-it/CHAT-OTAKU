@@ -254,6 +254,7 @@ class _VerPerfilState extends State<VerPerfil> {
                 url: fotoGoogle,
                 color: color,
                 radio: 36,
+                ampliable: true,
                 marco: p['marco'] as String? ?? 'ninguno'),
             const SizedBox(width: 10),
             Expanded(
