@@ -40,6 +40,19 @@ const _juegos = {
   'parejas': ['Parejas', 'Encuentra las 6 parejas de animales lo más rápido que puedas, con pocos errores.'],
 };
 
+class _EstiloJuego {
+  const _EstiloJuego(this.icono, this.a, this.b);
+  final IconData icono;
+  final Color a, b;
+}
+
+const _estiloJuego = {
+  'saltador': _EstiloJuego(Icons.directions_run, Color(0xFFFF8A5B), Color(0xFFFF4D6D)),
+  'carriles': _EstiloJuego(Icons.route, Color(0xFF38BDF8), Color(0xFF6366F1)),
+  'atrapa': _EstiloJuego(Icons.shopping_basket, Color(0xFF34D399), Color(0xFF059669)),
+  'parejas': _EstiloJuego(Icons.style, Color(0xFFFBBF24), Color(0xFFF97316)),
+};
+
 String nombresDe(String rareza) => _especies.values
     .where((e) => e.rareza == rareza)
     .map((e) => e.nombre)
@@ -492,8 +505,18 @@ class _PantallaMundoState extends State<PantallaMundo> {
       final t = await db
           .rpc('top_semanal', params: {'j': juego, 'lim': 10}) as List;
       final yo = await db.rpc('mi_puesto', params: {'j': juego}) as List;
+      bool visible = true;
+      try {
+        final v = await db
+            .from('perfiles')
+            .select('mascota_visible')
+            .eq('id', id)
+            .maybeSingle();
+        visible = (v?['mascota_visible'] as bool?) ?? true;
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
+        mascotaVisible = visible;
         monedas = (p?['monedas'] as num?)?.toInt() ?? 0;
         gemas = (p?['gemas'] as num?)?.toInt() ?? 0;
         ultimaComida = DateTime.tryParse('${p?['ultima_comida'] ?? ''}');
@@ -622,9 +645,706 @@ class _PantallaMundoState extends State<PantallaMundo> {
     await cargar();
   }
 
+  int seccion = 0;
+  bool mascotaVisible = true;
+
+  Color _rarezaColor(String r) => r == 'comun'
+      ? const Color(0xFF5BD18B)
+      : (r == 'rara' ? const Color(0xFF4DA3FF) : const Color(0xFFB36BFF));
+
+  Future<bool> confirmar(String texto) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Sí')),
+        ],
+      ),
+    );
+    return r == true;
+  }
+
+  Widget pastilla(IconData icono, Color color, String texto) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+            color: color.withOpacity(0.18),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withOpacity(0.5))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icono, color: color, size: 18),
+          const SizedBox(width: 5),
+          Text(texto,
+              style: TextStyle(color: plata, fontWeight: FontWeight.bold, fontSize: 16)),
+        ]),
+      );
+
+  Widget etiqueta(String texto, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+            color: color.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+        child: Text(texto,
+            style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+      );
+
+  Widget titulito(String t, [String? sub]) => Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t, style: titulo(18)),
+          if (sub != null) Text(sub, style: TextStyle(color: gris, fontSize: 12)),
+        ]),
+      );
+
+  Widget cabecera() => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: LinearGradient(
+              colors: [morado.withOpacity(0.55), tema.carta],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight),
+        ),
+        child: Row(children: [
+          if (puesta != null)
+            Mascota(puesta!, lado: 72, sombrero: sombrero, gafas: gafas, animo: animo)
+          else
+            const Icon(Icons.pets, size: 56),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                pastilla(Icons.monetization_on, const Color(0xFFFFC53D), '$monedas'),
+                pastilla(Icons.diamond, const Color(0xFF5CF2FF), '$gemas'),
+              ]),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 36,
+                child: FilledButton.icon(
+                  onPressed: ocupado || hoyReclamado ? null : reclamar,
+                  icon: Icon(hoyReclamado ? Icons.check : Icons.redeem, size: 18),
+                  label: Text(hoyReclamado ? 'Premio listo' : 'Premio diario'),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      );
+
+  Widget selector() {
+    const nombres = [
+      ['Jugar', Icons.sports_esports],
+      ['Mascota', Icons.pets],
+      ['Tienda', Icons.storefront],
+    ];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+          color: tema.carta, borderRadius: BorderRadius.circular(30)),
+      child: Row(children: [
+        for (var i = 0; i < 3; i++)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => seccion = i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: seccion == i
+                      ? LinearGradient(colors: [morado, morado.withOpacity(0.6)])
+                      : null,
+                ),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(nombres[i][1] as IconData,
+                      size: 18, color: seccion == i ? Colors.white : gris),
+                  const SizedBox(width: 6),
+                  Text(nombres[i][0] as String,
+                      style: TextStyle(
+                          color: seccion == i ? Colors.white : gris,
+                          fontWeight: FontWeight.bold)),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  // ---------------------------------------------------------------- JUGAR
+
+  Widget fichaJuego(String clave) {
+    final e = _estiloJuego[clave]!;
+    final datos = _juegos[clave]!;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: puesta == null
+              ? () => setState(() => seccion = 1)
+              : () {
+                  setState(() => juego = clave);
+                  jugar();
+                },
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                  colors: [e.a, e.b],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight),
+              boxShadow: [
+                BoxShadow(color: e.b.withOpacity(0.35), blurRadius: 12, offset: const Offset(0, 5))
+              ],
+            ),
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.22), shape: BoxShape.circle),
+                child: Icon(e.icono, color: Colors.white, size: 32),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(datos[0],
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(datos[1],
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                child: Icon(Icons.play_arrow_rounded, color: e.b, size: 28),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget filaTop(Map<String, dynamic> f) {
+    final puestoN = (f['puesto'] as num).toInt();
+    const medallas = ['🥇', '🥈', '🥉'];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: puestoN <= 3 ? morado.withOpacity(0.14) : tema.carta,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        SizedBox(
+          width: 34,
+          child: Text(puestoN <= 3 ? medallas[puestoN - 1] : '#$puestoN',
+              style: puestoN <= 3 ? const TextStyle(fontSize: 24) : titulo(16)),
+        ),
+        if (f['mascota'] != null)
+          Mascota(f['mascota'] as String, lado: 34, animada: false)
+        else
+          const SizedBox(width: 34),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(f['nombre'] as String,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: plata, fontWeight: FontWeight.w600)),
+        ),
+        Text('${f['puntos']}',
+            style: TextStyle(color: plata, fontWeight: FontWeight.w800, fontSize: 16)),
+      ]),
+    );
+  }
+
+  List<Widget> seccionJugar() => [
+        if (puesta == null)
+          tarjeta([
+            Text('Primero elige tu mascota', style: titulo(18)),
+            const SizedBox(height: 4),
+            Text('Es gratis y juega contigo en todos los juegos.',
+                style: TextStyle(color: gris)),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+                onPressed: () => setState(() => seccion = 1),
+                icon: const Icon(Icons.pets),
+                label: const Text('Elegir mascota')),
+          ]),
+        for (final k in _juegos.keys) fichaJuego(k),
+        Text('Ganas 1 moneda por cada 100 puntos (máximo 60 al día).',
+            style: TextStyle(color: gris, fontSize: 12)),
+        const SizedBox(height: 14),
+        Row(children: [
+          const Icon(Icons.emoji_events, color: Color(0xFFFFC53D)),
+          const SizedBox(width: 6),
+          Text('Top de la semana', style: titulo(18)),
+        ]),
+        Text('Se reinicia el lunes. Los 3 primeros ganan gemas.',
+            style: TextStyle(color: gris, fontSize: 12)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          for (final j in _juegos.entries)
+            ChoiceChip(
+              label: Text(j.value[0]),
+              selected: juego == j.key,
+              onSelected: (_) {
+                setState(() => juego = j.key);
+                cargar();
+              },
+            ),
+        ]),
+        const SizedBox(height: 8),
+        if (top.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+                child: Text('Todavía nadie. ¡Sé el primero!', style: TextStyle(color: gris))),
+          ),
+        for (final f in top) filaTop(f),
+        if (miPuesto != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Tu puesto: #${miPuesto!['puesto']} con ${miPuesto!['puntos']} puntos',
+                style: TextStyle(color: morado, fontWeight: FontWeight.bold)),
+          ),
+      ];
+
+  // -------------------------------------------------------------- MASCOTA
+
+  Widget escenario() {
+    final info = _especies[puesta];
+    final color = _rarezaColor(info?.rareza ?? 'comun');
+    final emoji = animo > 0.66 ? '😄' : (animo > 0.33 ? '🙂' : '😢');
+    return Container(
+      height: 250,
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+            colors: [Color(0xFF1B2A4A), Color(0xFF4A2F73), Color(0xFFB45F8F)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter),
+      ),
+      child: Stack(alignment: Alignment.center, children: [
+        for (final p in const [
+          [-0.8, -0.8], [-0.4, -0.95], [0.1, -0.6], [0.6, -0.85], [0.85, -0.4], [-0.6, -0.3]
+        ])
+          Align(
+            alignment: Alignment(p[0], p[1]),
+            child: const Icon(Icons.star, color: Colors.white54, size: 10),
+          ),
+        Positioned(
+          bottom: 22,
+          child: Container(
+            width: 190,
+            height: 26,
+            decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.28),
+                borderRadius: BorderRadius.circular(100)),
+          ),
+        ),
+        Positioned(
+          bottom: 34,
+          child: Mascota(puesta!, lado: 160, sombrero: sombrero, gafas: gafas, animo: animo),
+        ),
+        Positioned(
+          left: 14,
+          top: 14,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(info?.nombre ?? puesta!,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            etiqueta(_rareza(info?.rareza ?? 'comun'), color),
+          ]),
+        ),
+        Positioned(right: 16, top: 12, child: Text(emoji, style: const TextStyle(fontSize: 30))),
+      ]),
+    );
+  }
+
+  Widget barraNivel(IconData icono, Color color, String texto, double valor) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          Icon(icono, color: color, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(texto, style: TextStyle(color: gris, fontSize: 12)),
+              const SizedBox(height: 3),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: LinearProgressIndicator(
+                    value: valor,
+                    minHeight: 10,
+                    color: color,
+                    backgroundColor: color.withOpacity(0.18)),
+              ),
+            ]),
+          ),
+        ]),
+      );
+
+  Widget fichaAccesorio(Map<String, dynamic> a) {
+    final tipo = a['tipo'] as String;
+    final clave = a['clave'] as String;
+    final tengo = misAccesorios.contains(clave);
+    final puesto = (tipo == 'sombrero' ? sombrero : gafas) == clave;
+    final gem = a['gemas'] == true;
+    return GestureDetector(
+      onTap: ocupado
+          ? null
+          : () async {
+              if (tengo) {
+                await hacer(() async {
+                  await db.rpc('poner_accesorio',
+                      params: {'t': tipo, 'c': puesto ? null : clave});
+                });
+              } else if (await confirmar(
+                  '¿Comprar ${a['nombre']} por ${a['precio']} ${gem ? 'gemas' : 'monedas'}?')) {
+                await hacer(() async {
+                  await db.rpc('comprar_accesorio', params: {'c': clave});
+                });
+              }
+            },
+      child: Container(
+        width: 100,
+        margin: const EdgeInsets.only(right: 10),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: tema.carta,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: puesto ? morado : Colors.transparent, width: 2),
+        ),
+        child: Column(children: [
+          Opacity(
+            opacity: tengo ? 1 : 0.6,
+            child: Mascota(puesta!,
+                lado: 62,
+                animada: false,
+                sombrero: tipo == 'sombrero' ? clave : sombrero,
+                gafas: tipo == 'gafas' ? clave : gafas),
+          ),
+          Text('${a['nombre']}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: plata, fontSize: 12)),
+          const SizedBox(height: 3),
+          if (puesto)
+            Text('Puesto ✓', style: TextStyle(color: morado, fontSize: 12, fontWeight: FontWeight.bold))
+          else if (tengo)
+            Text('Poner', style: TextStyle(color: gris, fontSize: 12))
+          else
+            Text(gem ? '💎 ${a['precio']}' : '🪙 ${a['precio']}',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        ]),
+      ),
+    );
+  }
+
+  Widget filaVestidor(String tipo, String nombre) {
+    final lista = [for (final a in catAccesorios) if (a['tipo'] == tipo) a];
+    final actual = tipo == 'sombrero' ? sombrero : gafas;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(nombre, style: TextStyle(color: gris, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 6),
+      SizedBox(
+        height: 128,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          GestureDetector(
+            onTap: ocupado || actual == null
+                ? null
+                : () => hacer(() async {
+                      await db.rpc('poner_accesorio', params: {'t': tipo, 'c': null});
+                    }),
+            child: Container(
+              width: 80,
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: tema.carta,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                    color: actual == null ? morado : Colors.transparent, width: 2),
+              ),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.block, color: gris, size: 30),
+                const SizedBox(height: 6),
+                Text('Ninguno', style: TextStyle(color: gris, fontSize: 12)),
+              ]),
+            ),
+          ),
+          for (final a in lista) fichaAccesorio(a),
+        ]),
+      ),
+    ]);
+  }
+
+  List<Widget> seccionMascota() {
+    final comunes = _especies.entries.where((e) => e.value.rareza == 'comun');
+    if (puesta == null) {
+      return [
+        tarjeta([
+          Text('Elige tu primera mascota', style: titulo(20)),
+          Text('Es gratis. Después podrás conseguir más.', style: TextStyle(color: gris)),
+          const SizedBox(height: 12),
+          Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 10, runSpacing: 10, children: [
+            for (final e in comunes)
+              GestureDetector(
+                onTap: ocupado
+                    ? null
+                    : () => hacer(() async {
+                          await db.rpc('mascota_inicial', params: {'e': e.key});
+                        }),
+                child: Container(
+                  width: 96,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: _rarezaColor('comun').withOpacity(0.5))),
+                  child: Column(children: [
+                    Mascota(e.key, lado: 72),
+                    Text(e.value.nombre, style: TextStyle(color: plata)),
+                  ]),
+                ),
+              ),
+          ]),
+        ]),
+      ];
+    }
+    return [
+      escenario(),
+      tarjeta([
+        barraNivel(Icons.restaurant, const Color(0xFFFF9F43), 'Hambre', nivel(ultimaComida)),
+        barraNivel(Icons.favorite, const Color(0xFFFF5C8A), 'Cariño', nivel(ultimoMimo)),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: ocupado
+                  ? null
+                  : () => hacer(() async {
+                        await db.rpc('dar_comida');
+                      }),
+              icon: const Icon(Icons.restaurant, size: 18),
+              label: const Text('Comer (5 🪙)'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.tonalIcon(
+              onPressed: ocupado
+                  ? null
+                  : () => hacer(() async {
+                        await db.rpc('dar_mimo');
+                      }),
+              icon: const Icon(Icons.favorite, size: 18),
+              label: const Text('Mimar'),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Text('Comida cada hora, mimos cada 30 min. Si la descuidas se pone triste.',
+            style: TextStyle(color: gris, fontSize: 11)),
+      ]),
+      Card(
+        color: tema.carta,
+        margin: const EdgeInsets.only(bottom: 14),
+        child: SwitchListTile(
+          value: mascotaVisible,
+          title: const Text('Mostrar mi mascota en mi perfil'),
+          subtitle: Text(
+              mascotaVisible ? 'Todos la ven en tu perfil' : 'Nadie la ve en tu perfil',
+              style: TextStyle(color: gris, fontSize: 12)),
+          onChanged: ocupado
+              ? null
+              : (v) async {
+                  setState(() => mascotaVisible = v);
+                  try {
+                    await db.rpc('mascota_mostrar', params: {'v': v});
+                  } catch (e) {
+                    if (mounted) {
+                      setState(() => mascotaVisible = !v);
+                      avisar(context, textoError(e));
+                    }
+                  }
+                },
+        ),
+      ),
+      tarjeta([
+        titulito('Tus mascotas', 'Toca una para usarla en el perfil y en los juegos.'),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final e in mias)
+            GestureDetector(
+              onTap: ocupado || e == puesta
+                  ? null
+                  : () => hacer(() async {
+                        await db.rpc('poner_mascota', params: {'e': e});
+                      }),
+              child: Container(
+                width: 92,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  color: _rarezaColor(_especies[e]?.rareza ?? 'comun').withOpacity(0.1),
+                  border: Border.all(
+                      color: e == puesta
+                          ? morado
+                          : _rarezaColor(_especies[e]?.rareza ?? 'comun').withOpacity(0.35),
+                      width: e == puesta ? 2.5 : 1),
+                ),
+                child: Column(children: [
+                  Mascota(e,
+                      lado: 64,
+                      animada: e == puesta,
+                      sombrero: e == puesta ? sombrero : null,
+                      gafas: e == puesta ? gafas : null),
+                  Text(_especies[e]?.nombre ?? e,
+                      style: TextStyle(color: plata, fontSize: 12)),
+                  if (e == puesta)
+                    Text('En uso', style: TextStyle(color: morado, fontSize: 10)),
+                ]),
+              ),
+            ),
+        ]),
+      ]),
+      tarjeta([
+        titulito('Vestidor', 'Toca para probar y ponerte. Lo que no tienes se compra con monedas o gemas.'),
+        filaVestidor('sombrero', 'Sombreros'),
+        const SizedBox(height: 10),
+        filaVestidor('gafas', 'Gafas'),
+      ]),
+    ];
+  }
+
+  // --------------------------------------------------------------- TIENDA
+
+  List<Widget> seccionTienda() => [
+        tarjeta([
+          titulito('Huevo sorpresa', 'Cuesta 100 monedas. Se gana jugando, no se compra con dinero.'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              gradient: const LinearGradient(
+                  colors: [Color(0xFF7C3AED), Color(0xFFEC4899)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight),
+            ),
+            child: Column(children: [
+              const Text('🥚', style: TextStyle(fontSize: 56)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+                etiqueta('Común 70%', const Color(0xFFB8FFD6)),
+                etiqueta('Rara 25%', const Color(0xFFBFDFFF)),
+                etiqueta('Épica 5%', const Color(0xFFE9CCFF)),
+              ]),
+              const SizedBox(height: 8),
+              Text(
+                  'Común: ${nombresDe('comun')}\nRara: ${nombresDe('rara')}\nÉpica: ${nombresDe('epica')}\n'
+                  'Si te sale una repetida te regresamos 40 monedas.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 12)),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white, foregroundColor: const Color(0xFF7C3AED)),
+                onPressed: ocupado || monedas < 100 ? null : abrirHuevo,
+                icon: const Icon(Icons.egg),
+                label: Text(monedas < 100 ? 'Te faltan monedas' : 'Abrir huevo (100)'),
+              ),
+            ]),
+          ),
+        ]),
+        tarjeta([
+          titulito('Catálogo de mascotas',
+              'Compra directa, sin azar. Las de 💎 solo se compran con gemas.'),
+          Wrap(spacing: 8, runSpacing: 10, children: [
+            for (final c in catMascotas)
+              if (_especies.containsKey(c['especie']))
+                Builder(builder: (context) {
+                  final especie = c['especie'] as String;
+                  final info = _especies[especie]!;
+                  final color = _rarezaColor(info.rareza);
+                  final tengo = mias.contains(especie);
+                  final gem = c['gemas'] == true;
+                  return Container(
+                    width: 100,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                          colors: [color.withOpacity(0.22), Colors.transparent],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter),
+                      border: Border.all(color: color.withOpacity(0.45)),
+                    ),
+                    child: Column(children: [
+                      Opacity(
+                          opacity: tengo ? 1 : 0.55,
+                          child: Mascota(especie, lado: 62, animada: false)),
+                      Text(info.nombre, style: TextStyle(color: plata, fontSize: 12)),
+                      const SizedBox(height: 2),
+                      etiqueta(_rareza(info.rareza), color),
+                      const SizedBox(height: 6),
+                      if (tengo)
+                        Text('Tuya ✓',
+                            style: TextStyle(color: morado, fontSize: 12, fontWeight: FontWeight.bold))
+                      else
+                        SizedBox(
+                          height: 30,
+                          child: FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8)),
+                            onPressed: ocupado
+                                ? null
+                                : () async {
+                                    if (await confirmar(
+                                        '¿Comprar ${info.nombre} por ${c['precio']} ${gem ? 'gemas' : 'monedas'}?')) {
+                                      await hacer(() async {
+                                        await db.rpc('comprar_mascota', params: {'e': especie});
+                                      });
+                                    }
+                                  },
+                            child: Text(gem ? '💎 ${c['precio']}' : '🪙 ${c['precio']}',
+                                style: const TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                    ]),
+                  );
+                }),
+          ]),
+        ]),
+        tarjeta([
+          titulito('Regalar monedas', 'Hasta 50 al día, a quien tú quieras (con su ID).'),
+          FilledButton.tonalIcon(
+            onPressed: ocupado ? null : regalar,
+            icon: const Icon(Icons.card_giftcard),
+            label: const Text('Regalar monedas'),
+          ),
+          const SizedBox(height: 8),
+          Text(
+              'Las monedas son gratis: entra cada día (más días seguidos = más monedas) y juega. '
+              'Las gemas se ganan siendo top 3 de la semana en un juego (3, 2 y 1 gemas cada lunes).',
+              style: TextStyle(color: gris, fontSize: 12)),
+        ]),
+      ];
+
   Widget tarjeta(List<Widget> hijos) => Card(
         color: tema.carta,
         margin: const EdgeInsets.only(bottom: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: hijos),
@@ -633,305 +1353,20 @@ class _PantallaMundoState extends State<PantallaMundo> {
 
   @override
   Widget build(BuildContext context) {
-    final comunes = _especies.entries.where((e) => e.value.rareza == 'comun');
     final cuerpo = cargando
         ? const Center(child: CircularProgressIndicator())
         : RefreshIndicator(
-              onRefresh: cargar,
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                tarjeta([
-                  Row(children: [
-                    const Icon(Icons.monetization_on, color: Color(0xFFFFC53D), size: 34),
-                    const SizedBox(width: 8),
-                    Text('$monedas', style: titulo(30)),
-                    const SizedBox(width: 14),
-                    const Icon(Icons.diamond, color: Color(0xFF5CF2FF), size: 26),
-                    const SizedBox(width: 4),
-                    Text('$gemas', style: titulo(24)),
-                    const Spacer(),
-                    FilledButton(
-                      onPressed: ocupado || hoyReclamado ? null : reclamar,
-                      child: Text(hoyReclamado ? 'Vuelve mañana' : 'Reclamar hoy'),
-                    ),
-                  ]),
-                  TextButton.icon(
-                    onPressed: ocupado ? null : regalar,
-                    icon: const Icon(Icons.card_giftcard),
-                    label: const Text('Regalar monedas a alguien'),
-                  ),
-                  Text('Las monedas son gratis: entra cada día (más días seguidos = más monedas) y juega. '
-                      'Las gemas se ganan siendo top 3 de la semana en un juego (3, 2 y 1 gemas cada lunes).',
-                      style: TextStyle(color: gris, fontSize: 12)),
-                ]),
-                tarjeta([
-                  Text('Tus mascotas', style: titulo(18)),
-                  const SizedBox(height: 8),
-                  if (mias.isEmpty) ...[
-                    Text('Elige tu primera mascota gratis:', style: TextStyle(color: gris)),
-                    const SizedBox(height: 8),
-                    Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 10, runSpacing: 10, children: [
-                      for (final e in comunes)
-                        GestureDetector(
-                          onTap: ocupado
-                              ? null
-                              : () => hacer(() async {
-                                    await db.rpc('mascota_inicial', params: {'e': e.key});
-                                  }),
-                          child: Column(children: [
-                            Mascota(e.key, lado: 80),
-                            Text(e.value.nombre, style: TextStyle(color: plata)),
-                          ]),
-                        ),
-                    ]),
-                  ] else
-                    Wrap(spacing: 10, runSpacing: 10, children: [
-                      for (final e in mias)
-                        GestureDetector(
-                          onTap: ocupado || e == puesta
-                              ? null
-                              : () => hacer(() async {
-                                    await db.rpc('poner_mascota', params: {'e': e});
-                                  }),
-                          child: Container(
-                            width: 92,
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                  color: e == puesta ? morado : Colors.transparent, width: 2),
-                            ),
-                            child: Column(children: [
-                              Mascota(e,
-                                  lado: 70,
-                                  animada: e == puesta,
-                                  sombrero: e == puesta ? sombrero : null,
-                                  gafas: e == puesta ? gafas : null),
-                              Text(_especies[e]?.nombre ?? e,
-                                  style: TextStyle(color: plata, fontSize: 12)),
-                              Text(_rareza(_especies[e]?.rareza ?? 'comun'),
-                                  style: TextStyle(color: gris, fontSize: 10)),
-                            ]),
-                          ),
-                        ),
-                    ]),
-                  if (mias.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('Toca una para usarla en tu perfil y en los juegos.',
-                          style: TextStyle(color: gris, fontSize: 12)),
-                    ),
-                ]),
-                if (puesta != null)
-                  tarjeta([
-                    Text('Cuida a tu mascota', style: titulo(18)),
-                    const SizedBox(height: 8),
-                    Center(
-                        child: Mascota(puesta!,
-                            lado: 120, sombrero: sombrero, gafas: gafas, animo: animo)),
-                    const SizedBox(height: 8),
-                    Text('Hambre', style: TextStyle(color: gris, fontSize: 12)),
-                    LinearProgressIndicator(value: nivel(ultimaComida), minHeight: 8),
-                    const SizedBox(height: 8),
-                    Text('Cariño', style: TextStyle(color: gris, fontSize: 12)),
-                    LinearProgressIndicator(value: nivel(ultimoMimo), minHeight: 8),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Expanded(
-                        child: FilledButton.tonal(
-                          onPressed: ocupado
-                              ? null
-                              : () => hacer(() async {
-                                    await db.rpc('dar_comida');
-                                  }),
-                          child: const Text('Dar de comer (5 🪙)'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.tonal(
-                          onPressed: ocupado
-                              ? null
-                              : () => hacer(() async {
-                                    await db.rpc('dar_mimo');
-                                  }),
-                          child: const Text('Mimar (gratis)'),
-                        ),
-                      ),
-                    ]),
-                    Text('Comida cada hora, mimos cada 30 min. Si la descuidas se pone triste (todos lo ven en tu perfil).',
-                        style: TextStyle(color: gris, fontSize: 11)),
-                  ]),
-                tarjeta([
-                  Text('Catálogo de mascotas', style: titulo(18)),
-                  Text('Compra directa, sin azar. Las que dicen 💎 solo se compran con gemas.',
-                      style: TextStyle(color: gris, fontSize: 12)),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 10, children: [
-                    for (final c in catMascotas)
-                      if (_especies.containsKey(c['especie']))
-                        Container(
-                          width: 98,
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: gris.withOpacity(0.3))),
-                          child: Column(children: [
-                            Opacity(
-                              opacity: mias.contains(c['especie']) ? 1 : 0.5,
-                              child: Mascota(c['especie'] as String, lado: 60, animada: false),
-                            ),
-                            Text(_especies[c['especie']]!.nombre,
-                                style: TextStyle(color: plata, fontSize: 12)),
-                            Text(_rareza(_especies[c['especie']]!.rareza),
-                                style: TextStyle(color: gris, fontSize: 10)),
-                            const SizedBox(height: 4),
-                            if (mias.contains(c['especie']))
-                              Text('Tuya', style: TextStyle(color: morado, fontSize: 12))
-                            else
-                              SizedBox(
-                                height: 30,
-                                child: FilledButton.tonal(
-                                  style: FilledButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8)),
-                                  onPressed: ocupado
-                                      ? null
-                                      : () => hacer(() async {
-                                            await db.rpc('comprar_mascota',
-                                                params: {'e': c['especie']});
-                                          }),
-                                  child: Text(c['gemas'] == true
-                                      ? '💎 ${c['precio']}'
-                                      : '${c['precio']} 🪙', style: const TextStyle(fontSize: 12)),
-                                ),
-                              ),
-                          ]),
-                        ),
-                  ]),
-                ]),
-                if (puesta != null)
-                  tarjeta([
-                    Text('Personalizar a tu mascota', style: titulo(18)),
-                    const SizedBox(height: 8),
-                    Center(
-                        child: Mascota(puesta!,
-                            lado: 130, sombrero: sombrero, gafas: gafas)),
-                    const SizedBox(height: 8),
-                    for (final a in catAccesorios)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${a['nombre']}', style: TextStyle(color: plata)),
-                        subtitle: Text(a['tipo'] == 'sombrero' ? 'Sombrero' : 'Gafas',
-                            style: TextStyle(color: gris, fontSize: 11)),
-                        trailing: misAccesorios.contains(a['clave'])
-                            ? OutlinedButton(
-                                onPressed: ocupado
-                                    ? null
-                                    : () {
-                                        final puesto = (a['tipo'] == 'sombrero'
-                                                ? sombrero
-                                                : gafas) ==
-                                            a['clave'];
-                                        hacer(() async {
-                                          await db.rpc('poner_accesorio', params: {
-                                            't': a['tipo'],
-                                            'c': puesto ? null : a['clave']
-                                          });
-                                        });
-                                      },
-                                child: Text((a['tipo'] == 'sombrero' ? sombrero : gafas) ==
-                                        a['clave']
-                                    ? 'Quitar'
-                                    : 'Poner'),
-                              )
-                            : FilledButton.tonal(
-                                onPressed: ocupado
-                                    ? null
-                                    : () => hacer(() async {
-                                          await db.rpc('comprar_accesorio',
-                                              params: {'c': a['clave']});
-                                        }),
-                                child: Text(a['gemas'] == true
-                                    ? '💎 ${a['precio']}'
-                                    : '${a['precio']} 🪙'),
-                              ),
-                      ),
-                  ]),
-                tarjeta([
-                  Text('Huevo sorpresa', style: titulo(18)),
-                  const SizedBox(height: 6),
-                  Text(
-                      'Cuesta 100 monedas. Probabilidades:\n'
-                      '• Común 70% (${nombresDe('comun')})\n'
-                      '• Rara 25% (${nombresDe('rara')})\n'
-                      '• Épica 5% (${nombresDe('epica')})\n'
-                      'Si te sale una que ya tienes, te regresamos 40 monedas.',
-                      style: TextStyle(color: gris, fontSize: 13)),
-                  const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: ocupado || monedas < 100 ? null : abrirHuevo,
-                    icon: const Icon(Icons.egg),
-                    label: Text(monedas < 100 ? 'Te faltan monedas' : 'Abrir huevo (100)'),
-                  ),
-                ]),
-                tarjeta([
-                  Text('Juegos', style: titulo(18)),
-                  const SizedBox(height: 6),
-                  Wrap(spacing: 8, children: [
-                    for (final j in _juegos.entries)
-                      ChoiceChip(
-                        label: Text(j.value[0]),
-                        selected: juego == j.key,
-                        onSelected: (_) {
-                          setState(() => juego = j.key);
-                          cargar();
-                        },
-                      ),
-                  ]),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    if (puesta != null) Mascota(puesta!, lado: 56, sombrero: sombrero, gafas: gafas),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_juegos[juego]![0],
-                            style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
-                        Text('${_juegos[juego]![1]} 1 moneda cada 100 puntos (máx. 60 al día).',
-                            style: TextStyle(color: gris, fontSize: 12)),
-                      ]),
-                    ),
-                  ]),
-                  const SizedBox(height: 8),
-                  FilledButton.icon(
-                    onPressed: puesta == null ? null : jugar,
-                    icon: const Icon(Icons.play_arrow),
-                    label: Text(puesta == null ? 'Elige una mascota primero' : 'Jugar'),
-                  ),
-                  const SizedBox(height: 12),
-                  Text('Top de la semana (se reinicia el lunes)', style: titulo(16)),
-                  if (top.isEmpty)
-                    Text('Todavía nadie. ¡Sé el primero!', style: TextStyle(color: gris)),
-                  for (final f in top)
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Text('${f['puesto']}', style: titulo(18)),
-                      title: Text(f['nombre'] as String,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (f['mascota'] != null)
-                          Mascota(f['mascota'] as String, lado: 32, animada: false),
-                        const SizedBox(width: 8),
-                        Text('${f['puntos']}',
-                            style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
-                      ]),
-                    ),
-                  if (miPuesto != null)
-                    Text('Tu puesto: #${miPuesto!['puesto']} con ${miPuesto!['puntos']} puntos',
-                        style: TextStyle(color: morado)),
-                ]),
-              ]),
-            );
+            onRefresh: cargar,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              cabecera(),
+              selector(),
+              ...switch (seccion) {
+                0 => seccionJugar(),
+                1 => seccionMascota(),
+                _ => seccionTienda(),
+              },
+            ]),
+          );
     if (widget.incrustado) return cuerpo;
     return Scaffold(appBar: barra('Mundo'), body: cuerpo);
   }
@@ -1194,8 +1629,10 @@ class _PintorJuego extends CustomPainter {
 
 /// Mascota pequeña que se ve en el perfil de cada persona
 class MascotaPerfil extends StatefulWidget {
-  const MascotaPerfil({super.key, required this.id});
-  final String id;
+  const MascotaPerfil(
+      {super.key, required this.id, this.nombre = '', this.mio = false});
+  final String id, nombre;
+  final bool mio;
 
   @override
   State<MascotaPerfil> createState() => _MascotaPerfilState();
@@ -1224,11 +1661,68 @@ class _MascotaPerfilState extends State<MascotaPerfil> {
     }();
   }
 
+  Future<void> ocultar() async {
+    try {
+      await db.rpc('mascota_mostrar', params: {'v': false});
+      if (mounted) {
+        setState(() => especie = null);
+        avisar(context, 'Mascota oculta. Puedes volver a mostrarla en Juegos → Mascota');
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = especie;
     if (e == null) return const SizedBox.shrink();
-    return Mascota(e, lado: 64, sombrero: sombrero, gafas: gafas, animo: animo);
+    final info = _especies[e];
+    final color = info == null
+        ? morado
+        : (info.rareza == 'comun'
+            ? const Color(0xFF5BD18B)
+            : (info.rareza == 'rara' ? const Color(0xFF4DA3FF) : const Color(0xFFB36BFF)));
+    final estado = animo > 0.66 ? 'Feliz 😄' : (animo > 0.33 ? 'Tranquila 🙂' : 'Triste 😢');
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+            colors: [color.withOpacity(0.25), tema.carta],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight),
+        border: Border.all(color: color.withOpacity(0.4)),
+      ),
+      child: Row(children: [
+        Container(
+          width: 84,
+          height: 84,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle, color: Colors.black.withOpacity(0.22)),
+          child: Mascota(e, lado: 70, sombrero: sombrero, gafas: gafas, animo: animo),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.mio ? 'Tu mascota' : 'Mascota de ${widget.nombre}',
+                style: TextStyle(color: gris, fontSize: 12)),
+            Text(info?.nombre ?? e,
+                style: TextStyle(color: plata, fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('${_rareza(info?.rareza ?? 'comun')} · $estado',
+                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
+          ]),
+        ),
+        if (widget.mio)
+          IconButton(
+            tooltip: 'Ocultar de mi perfil',
+            onPressed: ocultar,
+            icon: Icon(Icons.visibility_off, color: gris, size: 20),
+          ),
+      ]),
+    );
   }
 }
 

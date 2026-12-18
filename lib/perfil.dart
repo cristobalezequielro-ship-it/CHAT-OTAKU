@@ -257,11 +257,6 @@ class _VerPerfilState extends State<VerPerfil> {
         ),
       ),
       Positioned(
-        right: 14,
-        bottom: 122,
-        child: MascotaPerfil(key: ValueKey('mascota${widget.id}'), id: widget.id),
-      ),
-      Positioned(
         left: 14,
         bottom: 122,
         child: NotaPerfil(key: ValueKey('nota$vez'), id: widget.id, mio: mio),
@@ -381,6 +376,11 @@ class _VerPerfilState extends State<VerPerfil> {
                   style: titulo(16).copyWith(color: plata)),
             ],
             InsigniasPerfil(key: ValueKey('ins$vez${widget.id}'), id: widget.id),
+            MascotaPerfil(
+                key: ValueKey('mascota$vez${widget.id}'),
+                id: widget.id,
+                nombre: nombre,
+                mio: mio),
             const SizedBox(height: 18),
             Galeria(dueno: widget.id, mio: mio, vez: vez),
             const SizedBox(height: 18),
