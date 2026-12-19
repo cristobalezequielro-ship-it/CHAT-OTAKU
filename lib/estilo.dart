@@ -757,8 +757,10 @@ class Avatar extends StatelessWidget {
       child: CircleAvatar(
         radius: radio,
         backgroundColor: tema.carta,
-        backgroundImage:
-            direccion == null ? null : CachedNetworkImageProvider(direccion),
+        backgroundImage: direccion == null
+            ? null
+            : ResizeImage.resizeIfNeeded(
+                (radio * 5).round(), null, CachedNetworkImageProvider(direccion)),
         child: direccion == null
             ? Icon(Icons.person, size: radio, color: gris)
             : null,

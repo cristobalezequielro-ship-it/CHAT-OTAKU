@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
+import 'archivos.dart';
 import 'estilo.dart';
 import 'main.dart';
 
@@ -341,73 +342,166 @@ class _DiarioState extends State<Diario> {
     });
   }
 
+  static const maxPublicaciones = 8;
+
+  String fechaBonita(String iso) {
+    final f = DateTime.parse(iso).toLocal();
+    const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    final hora = '${f.hour.toString().padLeft(2, '0')}:${f.minute.toString().padLeft(2, '0')}';
+    return '${f.day} ${meses[f.month - 1]} ${f.year} · $hora';
+  }
+
+  Widget tarjetaEntrada(Map<String, dynamic> e) {
+    final tipo = e['tipo'] as String;
+    final nota = e['nota'] as String;
+    final tieneArchivo = e['archivo'] != null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: tema.carta,
+        borderRadius: BorderRadius.circular(18),
+        border: Border(left: BorderSide(color: morado, width: 4)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (tieneArchivo)
+          GestureDetector(
+            onTap: () => verArchivo(e),
+            child: ClipRRect(
+              borderRadius: const BorderRadius.only(
+                  topRight: Radius.circular(18), topLeft: Radius.circular(4)),
+              child: SizedBox(
+                height: 190,
+                width: double.infinity,
+                child: Stack(fit: StackFit.expand, children: [
+                  Miniatura(
+                      key: ValueKey(e['archivo']),
+                      bucket: 'diario',
+                      ruta: e['archivo'] as String,
+                      video: tipo == 'video'),
+                  if (tipo == 'video')
+                    const Center(
+                        child: Icon(Icons.play_circle_fill, color: Colors.white70, size: 54)),
+                ]),
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(fechaBonita(e['creado'] as String),
+                    style: TextStyle(color: morado, fontSize: 12, fontWeight: FontWeight.bold)),
+                if (nota.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(nota, style: TextStyle(color: plata, fontSize: 15)),
+                ],
+              ]),
+            ),
+            IconButton(
+                onPressed: () => borrar(e),
+                icon: Icon(Icons.delete_outline, color: gris)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   Widget paginas() {
+    final lleno = entradas.length >= maxPublicaciones;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Compartir con quien sepa mi contraseña'),
-        subtitle: Text(
-            compartido
-                ? 'En tu perfil aparece "Ver su diario"'
-                : 'Ahora solo tú puedes verlo',
-            style: TextStyle(color: gris)),
-        value: compartido,
-        onChanged: ocupado ? null : compartir,
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: LinearGradient(
+              colors: [morado.withOpacity(0.4), tema.carta],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.auto_stories),
+            const SizedBox(width: 8),
+            Text('Mi diario', style: titulo(20)),
+            const Spacer(),
+            Text('${entradas.length} de $maxPublicaciones',
+                style: TextStyle(color: plata, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+                value: entradas.length / maxPublicaciones, minHeight: 8),
+          ),
+          const SizedBox(height: 6),
+          Text(
+              lleno
+                  ? 'Llegaste al máximo. Borra una publicación para escribir otra.'
+                  : 'Máximo $maxPublicaciones publicaciones (hasta 2 videos) para cuidar el espacio.',
+              style: TextStyle(color: gris, fontSize: 12)),
+        ]),
       ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-            onPressed: ocupado ? null : cambiarClave,
-            icon: const Icon(Icons.password),
-            label: const Text('Cambiar contraseña')),
+      const SizedBox(height: 10),
+      Card(
+        color: tema.carta,
+        child: Column(children: [
+          SwitchListTile(
+            title: const Text('Compartir con quien sepa mi contraseña'),
+            subtitle: Text(
+                compartido
+                    ? 'En tu perfil aparece "Ver su diario"'
+                    : 'Ahora solo tú puedes verlo',
+                style: TextStyle(color: gris, fontSize: 12)),
+            value: compartido,
+            onChanged: ocupado ? null : compartir,
+          ),
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.password),
+            title: const Text('Cambiar contraseña'),
+            onTap: ocupado ? null : cambiarClave,
+          ),
+        ]),
       ),
+      const SizedBox(height: 10),
       TextField(
         controller: nota,
         maxLength: 2000,
         minLines: 2,
         maxLines: 6,
-        decoration: const InputDecoration(
-            hintText: '¿Qué pasó hoy?', border: OutlineInputBorder()),
+        enabled: !lleno,
+        decoration: InputDecoration(
+            hintText: lleno ? 'Diario lleno' : '¿Qué pasó hoy?',
+            filled: true,
+            fillColor: tema.carta,
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
       ),
       Row(children: [
         IconButton(
-            tooltip: 'Subir foto (máximo 8)',
-            onPressed: ocupado ? null : () => subir(false),
+            tooltip: 'Subir foto',
+            onPressed: ocupado || lleno ? null : () => subir(false),
             icon: const Icon(Icons.photo)),
         IconButton(
             tooltip: 'Subir video (máximo 2)',
-            onPressed: ocupado ? null : () => subir(true),
+            onPressed: ocupado || lleno ? null : () => subir(true),
             icon: const Icon(Icons.videocam)),
         const Spacer(),
-        TextButton.icon(
-            onPressed: ocupado ? null : guardarNota,
+        FilledButton.icon(
+            onPressed: ocupado || lleno ? null : guardarNota,
             icon: const Icon(Icons.save),
-            label: const Text('Guardar nota')),
+            label: const Text('Guardar')),
       ]),
       if (ocupado) const LinearProgressIndicator(),
-      for (final e in entradas)
-        Card(
-          color: tema.carta,
-          child: ListTile(
-            leading: Icon(
-              e['tipo'] == 'video'
-                  ? Icons.play_circle
-                  : e['tipo'] == 'foto'
-                      ? Icons.image
-                      : Icons.notes,
-              color: morado,
-            ),
-            title: Text((e['nota'] as String).isEmpty
-                ? (e['tipo'] == 'video' ? 'Video' : 'Foto')
-                : e['nota'] as String),
-            subtitle: Text(MaterialLocalizations.of(context).formatMediumDate(
-                DateTime.parse(e['creado'] as String).toLocal())),
-            onTap: e['archivo'] == null ? null : () => verArchivo(e),
-            trailing: IconButton(
-                onPressed: () => borrar(e),
-                icon: const Icon(Icons.delete_outline)),
-          ),
+      const SizedBox(height: 8),
+      if (entradas.isEmpty)
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text('Todavía no escribes nada. Este espacio es solo tuyo.',
+              textAlign: TextAlign.center, style: TextStyle(color: gris)),
         ),
+      for (final e in entradas) tarjetaEntrada(e),
     ]);
   }
 

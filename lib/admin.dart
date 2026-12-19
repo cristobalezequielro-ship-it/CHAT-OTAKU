@@ -489,6 +489,7 @@ class _ReportesState extends State<_Reportes> {
             child: Text(texto.isEmpty ? '(sin texto)' : texto,
                 style: TextStyle(color: gris, fontSize: 13)),
           ),
+          if (f['archivo'] != null && f['bucket'] != null) _MediaReporte(f),
           const SizedBox(height: 6),
           Text(
               'Lo reportó: ${f['de_nombre'] ?? '?'} · ID ${f['de_codigo'] ?? '-'}'
@@ -930,6 +931,60 @@ class _Registro extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+/// Foto, video o sticker del reporte (toca para verlo grande)
+class _MediaReporte extends StatelessWidget {
+  const _MediaReporte(this.f);
+  final Map<String, dynamic> f;
+
+  @override
+  Widget build(BuildContext context) {
+    final bucket = f['bucket'] as String;
+    final ruta = f['archivo'] as String;
+    final minus = ruta.toLowerCase();
+    final video = minus.endsWith('.mp4') || minus.endsWith('.mov') || minus.endsWith('.webm');
+    final publico = bucket == 'stickers' || bucket == 'fotos';
+    Future<void> abrirGrande() async {
+      try {
+        final direccion = publico
+            ? db.storage.from(bucket).getPublicUrl(ruta)
+            : await urlFirmada(bucket, ruta);
+        if (context.mounted) {
+          abrir<void>(context, Visor(direccion: direccion, video: video));
+        }
+      } catch (e) {
+        if (context.mounted) avisar(context, 'No se pudo abrir el archivo');
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: GestureDetector(
+        onTap: abrirGrande,
+        child: SizedBox(
+          width: 150,
+          height: 150,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: publico
+                ? Image(
+                    image: CachedNetworkImageProvider(
+                        db.storage.from(bucket).getPublicUrl(ruta)),
+                    fit: bucket == 'stickers' ? BoxFit.contain : BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Icon(Icons.broken_image, color: gris))
+                : Miniatura(
+                    key: ValueKey('$bucket/$ruta'),
+                    bucket: bucket,
+                    ruta: ruta,
+                    video: video),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -29,6 +29,7 @@ final privadosNuevos = ValueNotifier<int>(0);
 
 /// Panel de admin: solo aparece para cuentas con admin = true
 final esAdmin = ValueNotifier<bool>(false);
+final esMega = ValueNotifier<bool>(false);
 final conteoAdmin = ValueNotifier<int>(0);
 
 Future<void> revisarAdmin() async {
@@ -36,6 +37,9 @@ Future<void> revisarAdmin() async {
     final soy = await db.rpc('soy_admin') as bool;
     esAdmin.value = soy;
     if (soy) {
+      try {
+        esMega.value = (await db.rpc('soy_mega')) == true;
+      } catch (_) {}
       final filas = await db.rpc('admin_conteo') as List;
       if (filas.isNotEmpty) {
         final f = filas.first as Map;
@@ -300,6 +304,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     avisos?.cancel();
     relojAdmin?.cancel();
     esAdmin.value = false;
+    esMega.value = false;
     conteoAdmin.value = 0;
     avisosNuevos.value = 0;
     privadosNuevos.value = 0;

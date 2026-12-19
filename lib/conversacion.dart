@@ -56,6 +56,12 @@ class _ConversacionState extends State<Conversacion>
   bool grabando = false;
   bool subiendo = false;
   Uint8List? vistaPrevia;
+  final listaCtrl = ScrollController();
+  final claves = <int, GlobalKey>{};
+  List<Map<String, dynamic>> filasVisibles = [];
+  int? resaltado;
+  Map<String, String> actividades = {};
+  Timer? relojAct;
 
   bool get privado => widget.otro != null;
   bool get esGrupo => widget.grupo != null;
@@ -75,12 +81,56 @@ class _ConversacionState extends State<Conversacion>
     foco.addListener(() {
       if (foco.hasFocus && mounted) setState(() => conStickers = false);
     });
+    if (!privado && !esGrupo) {
+      relojAct = Timer.periodic(const Duration(seconds: 40), (_) => cargarActividades());
+      Future<void>.delayed(const Duration(seconds: 3), cargarActividades);
+    }
+  }
+
+  /// Quién está jugando (se ve junto al nombre en el chat general)
+  Future<void> cargarActividades() async {
+    final ids = {for (final m in filasVisibles.take(40)) autorDe(m)}.toList();
+    if (ids.isEmpty || !mounted) return;
+    try {
+      final r = await db.rpc('actividades', params: {'ids': ids}) as List;
+      if (!mounted) return;
+      setState(() => actividades = {
+            for (final x in r) (x as Map)['usuario'] as String: x['actividad'] as String
+          });
+    } catch (_) {}
+  }
+
+  /// Al tocar una respuesta, ir al mensaje original
+  Future<void> irAlMensaje(int id) async {
+    final i = filasVisibles.indexWhere((m) => (m['id'] as num).toInt() == id);
+    if (i < 0) {
+      avisar(context, 'Ese mensaje ya no está aquí');
+      return;
+    }
+    BuildContext? ctx = claves[id]?.currentContext;
+    for (final alto in const [90.0, 70.0, 120.0]) {
+      if (ctx != null || !listaCtrl.hasClients) break;
+      await listaCtrl.animateTo(min(i * alto, listaCtrl.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+      ctx = claves[id]?.currentContext;
+    }
+    if (ctx == null || !ctx.mounted) return;
+    await Scrollable.ensureVisible(ctx,
+        alignment: 0.5, duration: const Duration(milliseconds: 250));
+    if (!mounted) return;
+    setState(() => resaltado = id);
+    Future<void>.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted && resaltado == id) setState(() => resaltado = null);
+    });
   }
 
   @override
   void dispose() {
     cambiosBloqueo.removeListener(recargar);
     limite?.cancel();
+    relojAct?.cancel();
+    listaCtrl.dispose();
     grabadora?.dispose();
     texto.dispose();
     foco.dispose();
@@ -108,7 +158,7 @@ class _ConversacionState extends State<Conversacion>
           .from('mensajes')
           .stream(primaryKey: ['id'])
           .order('id', ascending: false)
-          .limit(100);
+          .limit(60);
     }
   }
 
@@ -412,6 +462,57 @@ class _ConversacionState extends State<Conversacion>
     }
   }
 
+  Future<void> accionAdmin(Map<String, dynamic> m) async {
+    final motivo = TextEditingController();
+    final mega = esMega.value;
+    final opcionesAdmin = <(String, String, int)>[
+      ('Advertir', 'advertir', 0),
+      ('Silenciar 10 min', 'silenciar', 10),
+      ('Silenciar 1 h', 'silenciar', 60),
+      if (mega) ('Silenciar 24 h', 'silenciar', 1440),
+      if (mega) ('Silenciar 7 días', 'silenciar', 10080),
+      if (mega) ('Para siempre', 'silenciar', 0),
+      if (mega) ('Strike (2 h)', 'strike', 0),
+    ];
+    final r = await showDialog<(String, int)>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('${m['nombre']}'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+                controller: motivo,
+                maxLength: 150,
+                decoration: const InputDecoration(labelText: 'Motivo (lo verá la persona)')),
+            Wrap(spacing: 6, children: [
+              for (final o in opcionesAdmin)
+                ActionChip(
+                    label: Text(o.$1),
+                    onPressed: () => Navigator.pop(d, (o.$2, o.$3))),
+            ]),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+        ],
+      ),
+    );
+    final texto = motivo.text;
+    motivo.dispose();
+    if (r == null) return;
+    try {
+      final msg = await db.rpc('admin_actuar', params: {
+        'u': autorDe(m),
+        'accion': r.$1,
+        'minutos': r.$2,
+        'm': texto,
+      }) as String;
+      if (mounted) avisar(context, msg);
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   void opciones(Map<String, dynamic> m) {
     final autor = autorDe(m);
     final mio = autor == widget.usuario.id;
@@ -461,6 +562,15 @@ class _ConversacionState extends State<Conversacion>
               onTap: () {
                 Navigator.pop(hoja);
                 borrar(m);
+              },
+            ),
+          if (!mio && !sistema && !privado && !esGrupo && esAdmin.value)
+            ListTile(
+              leading: const Icon(Icons.shield, color: Color(0xFFFFB84D)),
+              title: Text(esMega.value ? 'Mega admin: sancionar' : 'Admin: sancionar'),
+              onTap: () {
+                Navigator.pop(hoja);
+                accionAdmin(m);
               },
             ),
           if (!mio && !sistema) ...[
@@ -551,7 +661,9 @@ class _ConversacionState extends State<Conversacion>
             : const EdgeInsets.fromLTRB(13, 8, 13, 6);
 
     final cuerpo = GestureDetector(
-      onTap: privado ? null : () => verPerfil(autor),
+      onTap: sticker != null
+          ? () => opciones(m)
+          : (privado ? null : () => verPerfil(autor)),
       onLongPress: () => opciones(m),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ancho),
@@ -566,13 +678,28 @@ class _ConversacionState extends State<Conversacion>
                 if (!mio && !privado)
                   Text(m['nombre'] as String,
                       style: titulo(14).copyWith(color: color)),
+                if (!mio && !privado && !esGrupo && actividades[autor] != null)
+                  Text('🎮 ${actividades[autor]}',
+                      style: TextStyle(color: gris, fontSize: 11)),
                 if (cita != null && !tapado)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text('↪ ${m['respuesta_nombre'] ?? ''}: $cita',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: gris, fontSize: 12)),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      final a = m['respuesta_a'];
+                      if (a is num) irAlMensaje(a.toInt());
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      padding: const EdgeInsets.fromLTRB(8, 3, 6, 3),
+                      decoration: BoxDecoration(
+                        border: Border(left: BorderSide(color: color, width: 3)),
+                        color: Colors.black.withOpacity(0.12),
+                      ),
+                      child: Text('${m['respuesta_nombre'] ?? ''}: $cita',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: gris, fontSize: 12)),
+                    ),
                   ),
                 if (archivo != null && tipo != null)
                   Column(
@@ -638,8 +765,14 @@ class _ConversacionState extends State<Conversacion>
             child: hijo,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          decoration: BoxDecoration(
+            color: resaltado == m['id'] ? morado.withOpacity(0.25) : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Row(
             mainAxisAlignment:
                 mio ? MainAxisAlignment.end : MainAxisAlignment.start,
@@ -697,12 +830,16 @@ class _ConversacionState extends State<Conversacion>
               child: Text('Todavía no hay mensajes',
                   style: TextStyle(color: gris)));
         }
+        filasVisibles = filas;
         return ListView.builder(
+          controller: listaCtrl,
           reverse: true,
           padding: const EdgeInsets.all(10),
           itemCount: filas.length,
           itemBuilder: (_, i) => RepaintBoundary(
-              key: ValueKey(filas[i]['id']), child: burbuja(filas[i])),
+              key: claves.putIfAbsent(
+                  (filas[i]['id'] as num).toInt(), () => GlobalKey()),
+              child: burbuja(filas[i])),
         );
       },
     );

@@ -59,8 +59,11 @@ class StickerImagen extends StatelessWidget {
       child: sticker.startsWith('b:')
           ? Image.asset('assets/stickers/$valor.png', errorBuilder: roto)
           : Image(
-              image: CachedNetworkImageProvider(
-                  db.storage.from('stickers').getPublicUrl(valor)),
+              image: ResizeImage.resizeIfNeeded(
+                  (lado * 2.5).round(),
+                  null,
+                  CachedNetworkImageProvider(
+                      db.storage.from('stickers').getPublicUrl(valor))),
               fit: BoxFit.contain,
               errorBuilder: roto),
     );

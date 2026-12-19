@@ -122,3 +122,7 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 ## Version 24 (panel mega admin, reportes nuevos)
 - SQL: seccion "version 24" al final de todo.sql y copia en sql/parte3.sql (pegar tras parte1 y parte2). Tablas admin_registro y reportes_revisados; funciones admin_reportes2, admin_reporte_revisado/borrar/falso (falso = 1 min de suspension + advertencia), mega_en_linea (ignora modo), mega_admins, mega_registro. Las acciones de admin (decidir, suspender, levantar, advertir, nombrar admin) dejan registro. Marca mega al ID 43543098.
 - App: lib/admin.dart, PanelAdmin con 3 pestañas extra (En linea, Admins, Registro) solo si soy_mega(); Reportes rediseñado con acciones. Perfil: boton Desbloquear.
+
+## Version 26
+- SQL (todo.sql seccion version 26 y sql/parte5.sql, tras parte4): reportes.archivo, admin_reportes2 con archivo/bucket (ver fotos de reportes; policy admin solo ve privados reportados), limites (diario 8 publicaciones, stickers 10 propios y 20 guardados), presencia.actividad + poner_actividad/actividades (estado "jugando" 5 min), admin_actuar (silenciar/advertir/strike desde el chat; admins max 60 min, strike solo mega).
+- App: responder salta al mensaje original (GlobalKeys + ScrollController), tocar sticker abre opciones, long press en general muestra "sancionar" para admins, diario rediseñado, Atrapa con niveles, Parejas con rondas 12/16/24/32 cartas, ResizeImage en avatares y stickers.

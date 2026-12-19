@@ -36,8 +36,8 @@ const _especies = {
 const _juegos = {
   'saltador': ['Saltador', 'Salta los obstáculos con tu mascota. Toca la pantalla para saltar.'],
   'carriles': ['Carriles', 'Corre por 3 carriles: desliza a los lados para esquivar, hacia arriba para saltar. Junta monedas.'],
-  'atrapa': ['Atrapa', 'Mueve a tu mascota con el dedo y atrapa las frutas. Esquiva las bombas (3 vidas).'],
-  'parejas': ['Parejas', 'Encuentra las 6 parejas de animales lo más rápido que puedas, con pocos errores.'],
+  'atrapa': ['Atrapa', 'Mueve a tu mascota con el dedo y atrapa las frutas. Esquiva las bombas (3 vidas). Cada nivel es más difícil.'],
+  'parejas': ['Parejas', 'Encuentra las parejas de animales. Cada ronda trae más cartas: 12, 16, 24 y 32.'],
 };
 
 class _EstiloJuego {
@@ -52,6 +52,11 @@ const _estiloJuego = {
   'atrapa': _EstiloJuego(Icons.shopping_basket, Color(0xFF34D399), Color(0xFF059669)),
   'parejas': _EstiloJuego(Icons.style, Color(0xFFFBBF24), Color(0xFFF97316)),
 };
+
+/// Avisa en el chat general que estás jugando (null = ya no)
+void ponerActividad(String? a) {
+  db.rpc('poner_actividad', params: {'a': a}).then((_) {}, onError: (_) {});
+}
 
 String nombresDe(String rareza) => _especies.values
     .where((e) => e.rareza == rareza)
@@ -1423,6 +1428,7 @@ class _JuegoSaltadorState extends State<JuegoSaltador>
 
   @override
   void dispose() {
+    ponerActividad(null);
     reloj.dispose();
     tick.dispose();
     super.dispose();
@@ -1444,6 +1450,7 @@ class _JuegoSaltadorState extends State<JuegoSaltador>
     setState(() => enviando = true);
     try {
       partida = await db.rpc('iniciar_partida', params: {'j': 'saltador'}) as int;
+      ponerActividad('Jugando Saltador');
     } catch (e) {
       if (mounted) {
         avisar(context, textoError(e));
@@ -1515,6 +1522,7 @@ class _JuegoSaltadorState extends State<JuegoSaltador>
   }
 
   Future<void> terminar() async {
+    ponerActividad(null);
     reloj.stop();
     jugando = false;
     terminado = true;
@@ -1762,6 +1770,9 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
   bool enviando = false;
   int? aceptados;
   Size area = const Size(360, 600);
+
+  /// Sube cada 6 frutas atrapadas: más rápido, más bombas y a veces caen dos juntas
+  int get nivel => 1 + atrapadas ~/ 6;
   final tick = ValueNotifier<int>(0);
 
   static const lado = 56.0;
@@ -1785,6 +1796,7 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
 
   @override
   void dispose() {
+    ponerActividad(null);
     reloj.dispose();
     tick.dispose();
     super.dispose();
@@ -1795,6 +1807,7 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
     setState(() => enviando = true);
     try {
       partida = await db.rpc('iniciar_partida', params: {'j': 'atrapa'}) as int;
+      ponerActividad('Jugando Atrapa');
     } catch (e) {
       if (mounted) {
         avisar(context, textoError(e));
@@ -1826,13 +1839,17 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
         : min((t - anterior).inMicroseconds / 1e6, 0.05);
     anterior = t;
     tiempo += dt;
-    final double velocidad = min(180 + tiempo * 5, 420.0);
+    final double velocidad = min(170 + (nivel - 1) * 30 + tiempo * 2, 540.0);
     hastaNueva -= dt;
     if (hastaNueva <= 0) {
-      final bomba = azar.nextDouble() < 0.25;
+      final bomba = azar.nextDouble() < min(0.2 + nivel * 0.03, 0.42);
       cosas.add(_Cosa(20 + azar.nextDouble() * (area.width - 40), -20, bomba,
           colores[azar.nextInt(colores.length)]));
-      hastaNueva = max(0.9 - tiempo * 0.01, 0.45).toDouble();
+      if (nivel >= 4 && azar.nextDouble() < 0.3) {
+        cosas.add(_Cosa(20 + azar.nextDouble() * (area.width - 40), -60,
+            azar.nextDouble() < 0.4, colores[azar.nextInt(colores.length)]));
+      }
+      hastaNueva = max(0.95 - nivel * 0.07, 0.34).toDouble();
     }
     final piso = area.height * 0.82;
     for (final c in cosas) {
@@ -1857,6 +1874,7 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
   }
 
   Future<void> terminar() async {
+    ponerActividad(null);
     reloj.stop();
     jugando = false;
     terminado = true;
@@ -1914,6 +1932,8 @@ class _JuegoAtrapaState extends State<JuegoAtrapa>
                 valueListenable: tick,
                 builder: (_, __, ___) => Row(children: [
                   Text('♥' * vidas, style: const TextStyle(color: Color(0xFFFF5C7A), fontSize: 24)),
+                  const Spacer(),
+                  Text('Nivel $nivel', style: TextStyle(color: gris, fontWeight: FontWeight.bold)),
                   const Spacer(),
                   Text('$puntos', style: titulo(32)),
                 ]),
@@ -1985,6 +2005,8 @@ class JuegoParejas extends StatefulWidget {
 }
 
 class _JuegoParejasState extends State<JuegoParejas> {
+  /// Parejas por ronda: 12, 16, 24 y 32 cartas (después se queda en 32)
+  static const parejasPorRonda = [6, 8, 12, 16];
   final azar = Random();
   List<String> cartas = [];
   final volteadas = <int>{};
@@ -1992,39 +2014,33 @@ class _JuegoParejasState extends State<JuegoParejas> {
   final reloj = Stopwatch();
   Timer? latido;
   int? partida;
+  int ronda = 1;
   int fallos = 0;
   int puntos = 0;
+  int ganadoRonda = 0;
   int? aceptados;
   bool jugando = false;
   bool terminado = false;
   bool enviando = false;
   bool esperando = false;
+  bool entreRondas = false;
+
+  int get pares => parejasPorRonda[min(ronda - 1, parejasPorRonda.length - 1)];
 
   @override
   void dispose() {
+    ponerActividad(null);
     latido?.cancel();
     super.dispose();
   }
 
-  Future<void> empezar() async {
-    if (enviando) return;
-    setState(() => enviando = true);
-    try {
-      partida = await db.rpc('iniciar_partida', params: {'j': 'parejas'}) as int;
-    } catch (e) {
-      if (mounted) {
-        avisar(context, textoError(e));
-        setState(() => enviando = false);
-      }
-      return;
-    }
+  void armarRonda() {
     final elegidos = _especies.keys.toList()..shuffle(azar);
-    cartas = [...elegidos.take(6), ...elegidos.take(6)]..shuffle(azar);
+    final usadas = elegidos.take(pares).toList();
+    cartas = [...usadas, ...usadas]..shuffle(azar);
     volteadas.clear();
     encontradas.clear();
     fallos = 0;
-    puntos = 0;
-    aceptados = null;
     reloj
       ..reset()
       ..start();
@@ -2032,16 +2048,38 @@ class _JuegoParejasState extends State<JuegoParejas> {
     latido = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> empezar() async {
+    if (enviando) return;
+    setState(() => enviando = true);
+    try {
+      partida = await db.rpc('iniciar_partida', params: {'j': 'parejas'}) as int;
+      ponerActividad('Jugando Parejas');
+    } catch (e) {
+      if (mounted) {
+        avisar(context, textoError(e));
+        setState(() => enviando = false);
+      }
+      return;
+    }
+    ronda = 1;
+    puntos = 0;
+    aceptados = null;
+    armarRonda();
     if (!mounted) return;
     setState(() {
       jugando = true;
       terminado = false;
+      entreRondas = false;
       enviando = false;
     });
   }
 
   Future<void> tocar(int i) async {
-    if (!jugando || esperando || volteadas.contains(i) || encontradas.contains(i)) return;
+    if (!jugando || entreRondas || esperando || volteadas.contains(i) || encontradas.contains(i)) {
+      return;
+    }
     setState(() => volteadas.add(i));
     if (volteadas.length < 2) return;
     final dos = volteadas.toList();
@@ -2050,7 +2088,7 @@ class _JuegoParejasState extends State<JuegoParejas> {
         encontradas.addAll(dos);
         volteadas.clear();
       });
-      if (encontradas.length == cartas.length) await terminar();
+      if (encontradas.length == cartas.length) rondaLista();
     } else {
       esperando = true;
       fallos++;
@@ -2063,13 +2101,28 @@ class _JuegoParejasState extends State<JuegoParejas> {
     }
   }
 
-  Future<void> terminar() async {
+  void rondaLista() {
     reloj.stop();
     latido?.cancel();
     final seg = reloj.elapsed.inSeconds;
-    puntos = max(0, 600 - fallos * 5 + max(0, 120 - seg));
+    ganadoRonda = max(0, pares * 40 - fallos * 5 + max(0, pares * 8 - seg));
+    puntos += ganadoRonda;
+    setState(() => entreRondas = true);
+  }
+
+  void siguienteRonda() {
+    ronda++;
+    armarRonda();
+    setState(() => entreRondas = false);
+  }
+
+  Future<void> terminar() async {
+    ponerActividad(null);
+    reloj.stop();
+    latido?.cancel();
     jugando = false;
     terminado = true;
+    entreRondas = false;
     if (mounted) setState(() => enviando = true);
     try {
       aceptados = await db.rpc('terminar_partida',
@@ -2080,46 +2133,92 @@ class _JuegoParejasState extends State<JuegoParejas> {
     if (mounted) setState(() => enviando = false);
   }
 
+  Widget tablero() {
+    final n = cartas.length;
+    final cols = n <= 12 ? 3 : (n <= 16 ? 4 : (n <= 25 ? 5 : 6));
+    final filas = (n / cols).ceil();
+    return LayoutBuilder(builder: (context, caja) {
+      const margen = 12.0, hueco = 8.0;
+      final w = (caja.maxWidth - margen * 2 - hueco * (cols - 1)) / cols;
+      final h = (caja.maxHeight - margen * 2 - hueco * (filas - 1)) / filas;
+      final lado = min(w, h);
+      return Padding(
+        padding: const EdgeInsets.all(margen),
+        child: GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols,
+              mainAxisSpacing: hueco,
+              crossAxisSpacing: hueco,
+              childAspectRatio: w / h),
+          itemCount: n,
+          itemBuilder: (_, i) {
+            final arriba = volteadas.contains(i) || encontradas.contains(i);
+            return GestureDetector(
+              onTap: () => tocar(i),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: arriba ? tema.carta : morado.withOpacity(0.55),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: encontradas.contains(i) ? Colors.greenAccent : Colors.transparent,
+                      width: 2),
+                ),
+                child: arriba
+                    ? Center(child: Mascota(cartas[i], lado: lado * 0.8, animada: false))
+                    : Center(child: Icon(Icons.pets, color: Colors.white70, size: lado * 0.4)),
+              ),
+            );
+          },
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: barra('Parejas'),
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
           child: Row(children: [
-            Text('Tiempo: ${reloj.elapsed.inSeconds} s', style: TextStyle(color: plata)),
+            Text('Ronda $ronda · ${cartas.length} cartas', style: TextStyle(color: plata)),
             const Spacer(),
-            Text('Errores: $fallos', style: TextStyle(color: plata)),
+            Text('${reloj.elapsed.inSeconds} s · errores $fallos · $puntos pts',
+                style: TextStyle(color: plata)),
           ]),
         ),
         Expanded(
           child: jugando
-              ? GridView.builder(
-                  padding: const EdgeInsets.all(12),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10),
-                  itemCount: cartas.length,
-                  itemBuilder: (_, i) {
-                    final arriba = volteadas.contains(i) || encontradas.contains(i);
-                    return GestureDetector(
-                      onTap: () => tocar(i),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: arriba ? tema.carta : morado.withOpacity(0.55),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: encontradas.contains(i) ? Colors.greenAccent : Colors.transparent,
-                              width: 2),
+              ? Stack(children: [
+                  tablero(),
+                  if (entreRondas)
+                    Center(
+                      child: Card(
+                        color: tema.carta,
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Text('¡Ronda $ronda lista!', style: titulo(22)),
+                            Text('+$ganadoRonda puntos · total $puntos',
+                                style: TextStyle(color: plata)),
+                            const SizedBox(height: 4),
+                            Text(
+                                'La siguiente tiene ${parejasPorRonda[min(ronda, parejasPorRonda.length - 1)] * 2} cartas',
+                                style: TextStyle(color: gris, fontSize: 12)),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                                onPressed: siguienteRonda,
+                                child: const Text('Siguiente ronda')),
+                            TextButton(
+                                onPressed: terminar,
+                                child: const Text('Terminar y cobrar')),
+                          ]),
                         ),
-                        child: arriba
-                            ? Center(child: Mascota(cartas[i], lado: 70, animada: false))
-                            : const Center(
-                                child: Icon(Icons.pets, color: Colors.white70, size: 34)),
                       ),
-                    );
-                  },
-                )
+                    ),
+                ])
               : Center(
                   child: Card(
                     color: tema.carta,
@@ -2128,12 +2227,16 @@ class _JuegoParejasState extends State<JuegoParejas> {
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         if (terminado) ...[
                           Text('¡Listo!', style: titulo(22)),
-                          Text('$puntos puntos', style: TextStyle(color: plata, fontSize: 18)),
+                          Text('$puntos puntos en $ronda ronda${ronda == 1 ? '' : 's'}',
+                              style: TextStyle(color: plata, fontSize: 18)),
                           if (aceptados == 0)
                             Text('Ese puntaje no se pudo validar',
                                 style: TextStyle(color: gris, fontSize: 12)),
-                        ] else
+                        ] else ...[
                           Text('Encuentra las parejas', style: titulo(20)),
+                          Text('Cada ronda trae más cartas: 12, 16, 24, 32',
+                              style: TextStyle(color: gris, fontSize: 12)),
+                        ],
                         const SizedBox(height: 12),
                         FilledButton(
                           onPressed: enviando ? null : empezar,
@@ -2219,6 +2322,7 @@ class _JuegoCarrilesState extends State<JuegoCarriles>
 
   @override
   void dispose() {
+    ponerActividad(null);
     reloj.dispose();
     tick.dispose();
     super.dispose();
@@ -2234,6 +2338,7 @@ class _JuegoCarrilesState extends State<JuegoCarriles>
     setState(() => enviando = true);
     try {
       partida = await db.rpc('iniciar_partida', params: {'j': 'carriles'}) as int;
+      ponerActividad('Jugando Carriles');
     } catch (e) {
       if (mounted) {
         avisar(context, textoError(e));
@@ -2314,6 +2419,7 @@ class _JuegoCarrilesState extends State<JuegoCarriles>
   }
 
   Future<void> terminar() async {
+    ponerActividad(null);
     reloj.stop();
     jugando = false;
     terminado = true;

@@ -117,6 +117,7 @@ begin
 end $$;
 
 -- Reportes: lista nueva con id, quien reporto y cuantos reportes falsos lleva
+drop function if exists public.admin_reportes2(boolean);
 create or replace function public.admin_reportes2(solo_pendientes boolean default true)
 returns table (tabla text, id bigint, clase text, reportado uuid, quien uuid, nombre text, codigo text,
   de_nombre text, de_codigo text, de_falsos integer, motivo text, texto text, creado timestamptz, revision text)
