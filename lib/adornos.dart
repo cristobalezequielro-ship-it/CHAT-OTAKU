@@ -591,9 +591,9 @@ const _glifosRafaga = {
 };
 
 class _Chispa {
-  _Chispa(this.angulo, this.fuerza, this.giro, this.tam, this.retraso, this.texto);
-  final double angulo, fuerza, giro, tam, retraso;
-  final String texto;
+  _Chispa(this.angulo, this.fuerza, this.giro, this.retraso, this.pintor);
+  final double angulo, fuerza, giro, retraso;
+  final TextPainter pintor;
 }
 
 /// Ráfaga de una sola vez: una estrella grande y chispas con la decoración del perfil
@@ -614,6 +614,7 @@ class _RafagaEstrellaState extends State<RafagaEstrella>
       vsync: this, duration: const Duration(milliseconds: 2000));
   final azar = Random();
   List<_Chispa> chispas = [];
+  Color brillo = const Color(0xFFFFD76A);
 
   @override
   void initState() {
@@ -628,76 +629,83 @@ class _RafagaEstrellaState extends State<RafagaEstrella>
     super.dispose();
   }
 
+  /// Un color para cada chispa, igual que el fondo del perfil
+  Color colorChispa() {
+    if (widget.tono == colorTornasol) {
+      return HSVColor.fromAHSV(1, azar.nextDouble() * 360, 0.55, 1).toColor();
+    }
+    if (widget.tono == colorAuto) {
+      final r = azar.nextDouble();
+      return r < 0.5 ? tema.brillo : (r < 0.85 ? tema.acento : Colors.white);
+    }
+    final base = Color(widget.tono);
+    return Color.lerp(base, Colors.white, azar.nextDouble() * 0.45)!;
+  }
+
   void lanzar() {
     if (modoLigero.value) return;
     final glifo = _glifosRafaga[widget.animacion] ?? '★';
-    chispas = List.generate(26, (i) {
+    brillo = widget.tono == colorTornasol
+        ? const Color(0xFFB14BFF)
+        : (widget.tono == colorAuto ? tema.brillo : Color(widget.tono));
+    chispas = List.generate(18, (i) {
       final texto = widget.animacion == 'matriz' ? (azar.nextBool() ? '1' : '0') : glifo;
+      final color = widget.animacion == 'matriz' ? const Color(0xFF3DFF7A) : colorChispa();
+      final tp = TextPainter(
+          text: TextSpan(
+              text: texto,
+              style: TextStyle(fontSize: 18 + azar.nextDouble() * 18, color: color)),
+          textDirection: TextDirection.ltr)
+        ..layout();
       return _Chispa(azar.nextDouble() * 2 * pi, 0.35 + azar.nextDouble() * 0.65,
-          (azar.nextDouble() - 0.5) * 6, 16 + azar.nextDouble() * 20,
-          azar.nextDouble() * 0.15, texto);
+          (azar.nextDouble() - 0.5) * 6, azar.nextDouble() * 0.15, tp);
     });
     control.forward(from: 0);
-  }
-
-  Color colorBase(double t) {
-    if (widget.tono == colorTornasol) {
-      return HSVColor.fromAHSV(1, (t * 360) % 360, 0.55, 1).toColor();
-    }
-    if (widget.tono == colorAuto) return tema.brillo;
-    return Color(widget.tono);
   }
 
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: control,
-        builder: (_, __) {
-          if (control.value == 0 || control.isCompleted) {
-            return const SizedBox.shrink();
-          }
-          return CustomPaint(
-            size: Size.infinite,
-            painter: _PintorRafaga(
-                control.value, chispas, colorBase(control.value), widget.animacion),
-          );
-        },
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: control,
+          builder: (_, __) {
+            if (control.value == 0 || control.isCompleted) {
+              return const SizedBox.shrink();
+            }
+            return CustomPaint(
+              size: Size.infinite,
+              painter: _PintorRafaga(control.value, chispas, brillo),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
 class _PintorRafaga extends CustomPainter {
-  _PintorRafaga(this.t, this.chispas, this.color, this.animacion);
+  _PintorRafaga(this.t, this.chispas, this.brillo);
   final double t;
   final List<_Chispa> chispas;
-  final Color color;
-  final String animacion;
-
-  void texto(Canvas c, String s, Offset centro, double tam, Color col, double giro) {
-    final tp = TextPainter(
-        text: TextSpan(text: s, style: TextStyle(fontSize: tam, color: col)),
-        textDirection: TextDirection.ltr)
-      ..layout();
-    c.save();
-    c.translate(centro.dx, centro.dy);
-    c.rotate(giro);
-    tp.paint(c, Offset(-tp.width / 2, -tp.height / 2));
-    c.restore();
-  }
+  final Color brillo;
 
   @override
   void paint(Canvas canvas, Size size) {
     final centro = Offset(size.width / 2, size.height * 0.42);
-    // Estrella grande que aparece con rebote y se desvanece
     final aparece = Curves.elasticOut.transform((t * 3).clamp(0.0, 1.0));
     final apagado = t < 0.55 ? 1.0 : (1 - (t - 0.55) / 0.45).clamp(0.0, 1.0);
-    final brillo = Paint()
-      ..color = color.withOpacity(0.35 * apagado)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 30);
-    canvas.drawCircle(centro, 70 * aparece, brillo);
-    texto(canvas, '★', centro, 120 * aparece, const Color(0xFFFFD76A).withOpacity(apagado), 0);
+    // Estrella dorada grande
+    final estrella = TextPainter(
+        text: TextSpan(
+            text: '★',
+            style: TextStyle(
+                fontSize: 120 * aparece.clamp(0.0, 1.3),
+                color: const Color(0xFFFFD76A).withOpacity(apagado),
+                shadows: [Shadow(color: brillo.withOpacity(0.8 * apagado), blurRadius: 30)])),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    estrella.paint(canvas, centro - Offset(estrella.width / 2, estrella.height / 2));
     // Chispas con el símbolo de la decoración
     for (final ch in chispas) {
       final u = ((t - ch.retraso) / (1 - ch.retraso)).clamp(0.0, 1.0);
@@ -707,8 +715,11 @@ class _PintorRafaga extends CustomPainter {
       final caida = 90 * u * u;
       final pos = centro + Offset(cos(ch.angulo) * dist, sin(ch.angulo) * dist + caida);
       final op = (1 - u * u).clamp(0.0, 1.0);
-      final col = animacion == 'matriz' ? const Color(0xFF3DFF7A) : color;
-      texto(canvas, ch.texto, pos, ch.tam * (0.6 + 0.4 * (1 - u)), col.withOpacity(op), ch.giro * u);
+      canvas.saveLayer(null, Paint()..color = Colors.white.withOpacity(op));
+      canvas.translate(pos.dx, pos.dy);
+      canvas.rotate(ch.giro * u);
+      ch.pintor.paint(canvas, Offset(-ch.pintor.width / 2, -ch.pintor.height / 2));
+      canvas.restore();
     }
   }
 
