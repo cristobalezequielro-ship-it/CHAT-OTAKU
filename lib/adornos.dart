@@ -562,3 +562,156 @@ class _PintorFondo extends CustomPainter {
   bool shouldRepaint(_PintorFondo old) =>
       old.t != t || old.tipo != tipo || old.color != color;
 }
+
+/// Símbolo que sale al dejar una estrella, según la decoración del perfil
+const _glifosRafaga = {
+  'espinas': '✶',
+  'alas': '🕊',
+  'telarana': '🕸',
+  'lluvia': '★',
+  'sigilo': '✦',
+  'corazones': '♥',
+  'cruces': '✝',
+  'llamas': '🔥',
+  'rayos': '⚡',
+  'murcielagos': '🦇',
+  'cadenas': '⛓',
+  'petalos': '🌸',
+  'estrellas': '★',
+  'nieve': '❄',
+  'matriz': '1',
+  'ecualizador': '▮',
+  'notas': '♪',
+  'burbujas': '○',
+  'aurora': '✧',
+  'cromo': '✦',
+  'tornasol': '✦',
+  'vidrio': '◌',
+  'aero': '○',
+};
+
+class _Chispa {
+  _Chispa(this.angulo, this.fuerza, this.giro, this.tam, this.retraso, this.texto);
+  final double angulo, fuerza, giro, tam, retraso;
+  final String texto;
+}
+
+/// Ráfaga de una sola vez: una estrella grande y chispas con la decoración del perfil
+class RafagaEstrella extends StatefulWidget {
+  const RafagaEstrella(this.disparo,
+      {super.key, required this.animacion, required this.tono});
+  final ValueNotifier<int> disparo;
+  final String animacion;
+  final int tono;
+
+  @override
+  State<RafagaEstrella> createState() => _RafagaEstrellaState();
+}
+
+class _RafagaEstrellaState extends State<RafagaEstrella>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController control = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 2000));
+  final azar = Random();
+  List<_Chispa> chispas = [];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.disparo.addListener(lanzar);
+  }
+
+  @override
+  void dispose() {
+    widget.disparo.removeListener(lanzar);
+    control.dispose();
+    super.dispose();
+  }
+
+  void lanzar() {
+    if (modoLigero.value) return;
+    final glifo = _glifosRafaga[widget.animacion] ?? '★';
+    chispas = List.generate(26, (i) {
+      final texto = widget.animacion == 'matriz' ? (azar.nextBool() ? '1' : '0') : glifo;
+      return _Chispa(azar.nextDouble() * 2 * pi, 0.35 + azar.nextDouble() * 0.65,
+          (azar.nextDouble() - 0.5) * 6, 16 + azar.nextDouble() * 20,
+          azar.nextDouble() * 0.15, texto);
+    });
+    control.forward(from: 0);
+  }
+
+  Color colorBase(double t) {
+    if (widget.tono == colorTornasol) {
+      return HSVColor.fromAHSV(1, (t * 360) % 360, 0.55, 1).toColor();
+    }
+    if (widget.tono == colorAuto) return tema.brillo;
+    return Color(widget.tono);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: control,
+        builder: (_, __) {
+          if (control.value == 0 || control.isCompleted) {
+            return const SizedBox.shrink();
+          }
+          return CustomPaint(
+            size: Size.infinite,
+            painter: _PintorRafaga(
+                control.value, chispas, colorBase(control.value), widget.animacion),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PintorRafaga extends CustomPainter {
+  _PintorRafaga(this.t, this.chispas, this.color, this.animacion);
+  final double t;
+  final List<_Chispa> chispas;
+  final Color color;
+  final String animacion;
+
+  void texto(Canvas c, String s, Offset centro, double tam, Color col, double giro) {
+    final tp = TextPainter(
+        text: TextSpan(text: s, style: TextStyle(fontSize: tam, color: col)),
+        textDirection: TextDirection.ltr)
+      ..layout();
+    c.save();
+    c.translate(centro.dx, centro.dy);
+    c.rotate(giro);
+    tp.paint(c, Offset(-tp.width / 2, -tp.height / 2));
+    c.restore();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centro = Offset(size.width / 2, size.height * 0.42);
+    // Estrella grande que aparece con rebote y se desvanece
+    final aparece = Curves.elasticOut.transform((t * 3).clamp(0.0, 1.0));
+    final apagado = t < 0.55 ? 1.0 : (1 - (t - 0.55) / 0.45).clamp(0.0, 1.0);
+    final brillo = Paint()
+      ..color = color.withOpacity(0.35 * apagado)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 30);
+    canvas.drawCircle(centro, 70 * aparece, brillo);
+    texto(canvas, '★', centro, 120 * aparece, const Color(0xFFFFD76A).withOpacity(apagado), 0);
+    // Chispas con el símbolo de la decoración
+    for (final ch in chispas) {
+      final u = ((t - ch.retraso) / (1 - ch.retraso)).clamp(0.0, 1.0);
+      if (u <= 0) continue;
+      final salida = Curves.easeOutCubic.transform(u);
+      final dist = 260 * ch.fuerza * salida;
+      final caida = 90 * u * u;
+      final pos = centro + Offset(cos(ch.angulo) * dist, sin(ch.angulo) * dist + caida);
+      final op = (1 - u * u).clamp(0.0, 1.0);
+      final col = animacion == 'matriz' ? const Color(0xFF3DFF7A) : color;
+      texto(canvas, ch.texto, pos, ch.tam * (0.6 + 0.4 * (1 - u)), col.withOpacity(op), ch.giro * u);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorRafaga viejo) => viejo.t != t;
+}

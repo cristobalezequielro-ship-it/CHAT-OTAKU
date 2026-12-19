@@ -311,7 +311,9 @@ class Comentarios extends StatefulWidget {
       required this.perfil,
       required this.usuario,
       required this.permitidos,
-      required this.vez});
+      required this.vez,
+      this.alEstrella});
+  final VoidCallback? alEstrella;
   final int vez;
   final String perfil;
   final User usuario;
@@ -369,6 +371,10 @@ class _ComentariosState extends State<Comentarios> {
           .from('comentarios_perfil')
           .insert({'perfil': widget.perfil, 'texto': valor});
       texto.clear();
+      const palabrasStar = {'star', 'stars', '⭐', '⭐️', 'estrella'};
+      if (!mio && palabrasStar.contains(valor.toLowerCase())) {
+        widget.alEstrella?.call();
+      }
       await cargar();
     } catch (e) {
       if (mounted) avisar(context, textoError(e));

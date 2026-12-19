@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -70,11 +71,13 @@ class _VerPerfilState extends State<VerPerfil> {
   void dispose() {
     widget.refrescar?.removeListener(cargar);
     if (widget.id != widget.usuario.id) quitarTemaTemporal('perfil:${widget.id}');
+    disparo.dispose();
     super.dispose();
   }
 
   int vez = 0;
   bool bloqueado = false;
+  final disparo = ValueNotifier<int>(0);
 
   Future<void> cargar() async {
     vez++;
@@ -118,6 +121,8 @@ class _VerPerfilState extends State<VerPerfil> {
         await db.from('seguidores').delete().eq('seguido', widget.id);
       } else {
         await db.from('seguidores').insert({'seguido': widget.id});
+        HapticFeedback.mediumImpact();
+        disparo.value++;
       }
       await cargar();
     } catch (e) {
@@ -385,6 +390,13 @@ class _VerPerfilState extends State<VerPerfil> {
             Galeria(dueno: widget.id, mio: mio, vez: vez),
             const SizedBox(height: 18),
             Comentarios(
+                alEstrella: () {
+                  if (datos?['la_sigo'] != true) {
+                    HapticFeedback.mediumImpact();
+                    disparo.value++;
+                  }
+                  cargar();
+                },
                 vez: vez,
                 perfil: widget.id,
                 usuario: widget.usuario,
@@ -436,7 +448,15 @@ class _VerPerfilState extends State<VerPerfil> {
             icon: const Icon(Icons.logout),
           ),
       ]),
-      body: contenido(),
+      body: Stack(children: [
+        contenido(),
+        if (datos != null)
+          Positioned.fill(
+            child: RafagaEstrella(disparo,
+                animacion: datos!['animacion'] as String? ?? 'ninguna',
+                tono: (datos!['color_animacion'] as num?)?.toInt() ?? colorAuto),
+          ),
+      ]),
     );
   }
 }
