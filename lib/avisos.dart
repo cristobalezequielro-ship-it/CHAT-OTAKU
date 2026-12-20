@@ -132,7 +132,7 @@ class _AjustesAvisosState extends State<AjustesAvisos> {
       final push = await db.from('ajustes_push').select().maybeSingle();
       if (mounted) {
         pushPrivados = push == null ? true : push['privados'] as bool;
-        pushGeneral = push == null ? false : push['general'] as bool;
+        pushGeneral = push == null ? true : push['general'] as bool;
         setState(() => ajustes = {
               for (final k in textosAjuste.keys)
                 k: fila == null ? true : fila[k] as bool,

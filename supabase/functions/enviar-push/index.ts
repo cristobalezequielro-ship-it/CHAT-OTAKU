@@ -125,23 +125,36 @@ Deno.serve(async (req) => {
     const cuerpo = record.archivo
       ? "mandó una foto"
       : (record.sticker ? "mandó un sticker" : String(record.texto ?? "").slice(0, 80));
-    // quienes pidieron avisos del general y no han recibido uno en los últimos 5 minutos
+    // Todos los que tienen celular registrado, menos quien lo apagó, quien escribió
+    // y quien ya recibió un aviso del general en los últimos 5 minutos
     const hace5 = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { data: quienes } = await supabase.from("ajustes_push").select("usuario")
-      .eq("general", true).neq("usuario", record.autor)
-      .or(`ultimo_general.is.null,ultimo_general.lt.${hace5}`).limit(300);
-    if (!quienes || !quienes.length) return new Response("nadie");
+    const { data: ajustes } = await supabase.from("ajustes_push").select("usuario, general, ultimo_general").limit(5000);
+    const fuera = new Set<string>([record.autor]);
+    for (const x of ajustes ?? []) {
+      if (x.general === false || (x.ultimo_general && x.ultimo_general > hace5)) fuera.add(x.usuario);
+    }
+    const { data: todos, error: errTodos } = await supabase.from("tokens_push").select("usuario, token").limit(2000);
+    if (errTodos) console.log("error leyendo tokens:", errTodos.message);
+    const porUsuario = new Map<string, string[]>();
+    for (const t of todos ?? []) {
+      if (fuera.has(t.usuario)) continue;
+      porUsuario.set(t.usuario, [...(porUsuario.get(t.usuario) ?? []), t.token]);
+    }
+    if (!porUsuario.size) return new Response("nadie");
     const acceso = await tokenGoogle();
-    for (const { usuario } of quienes) {
-      if (await bloqueados(usuario, record.autor) || await noMolestar(usuario)) continue;
-      const { data: tokens } = await supabase.from("tokens_push").select("token").eq("usuario", usuario);
-      if (!tokens || !tokens.length) continue;
+    let enviados = 0;
+    await Promise.all([...porUsuario].map(async ([usuario, tokens]) => {
+      if (await bloqueados(usuario, record.autor) || await noMolestar(usuario)) return;
       let alguno = false;
-      for (const { token } of tokens) {
+      for (const token of tokens) {
         if (await mandar(token, acceso, "Chat general", `${quien?.nombre ?? "Alguien"}: ${cuerpo}`)) alguno = true;
       }
-      if (alguno) await supabase.from("ajustes_push").update({ ultimo_general: new Date().toISOString() }).eq("usuario", usuario);
-    }
+      if (alguno) {
+        enviados++;
+        await supabase.from("ajustes_push").upsert({ usuario, ultimo_general: new Date().toISOString() }, { onConflict: "usuario" });
+      }
+    }));
+    console.log("avisos del general enviados:", enviados);
     return new Response("ok");
   }
   return new Response("tabla no esperada");
