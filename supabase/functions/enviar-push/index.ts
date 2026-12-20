@@ -33,14 +33,14 @@ async function tokenGoogle(): Promise<string> {
   return (await r.json()).access_token;
 }
 
-async function mandar(token: string, acceso: string, titulo: string, cuerpo: string): Promise<boolean> {
+async function mandar(token: string, acceso: string, titulo: string, cuerpo: string, etiqueta?: string): Promise<boolean> {
   const r = await fetch(
     `https://fcm.googleapis.com/v1/projects/${cuenta.project_id}/messages:send`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${acceso}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: { token, notification: { title: titulo, body: cuerpo }, android: { priority: "HIGH" } },
+        message: { token, notification: { title: titulo, body: cuerpo }, android: { priority: "HIGH", notification: etiqueta ? { tag: etiqueta } : {} } },
       }),
     },
   );
@@ -111,7 +111,7 @@ Deno.serve(async (req) => {
     const acceso = await tokenGoogle();
     let alguno = false;
     for (const { token } of tokens) {
-      if (await mandar(token, acceso, quien?.nombre ?? "Chat Otaku", cuerpo)) alguno = true;
+      if (await mandar(token, acceso, quien?.nombre ?? "Chat Otaku", cuerpo, "p-" + record.id)) alguno = true;
     }
     // si el aviso llegó al celular, el mensaje cuenta como "entregado" (segunda palomita)
     if (alguno && record.id) await supabase.from("privados").update({ entregado: true }).eq("id", record.id);
