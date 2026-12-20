@@ -194,17 +194,26 @@ class _ConversacionState extends State<Conversacion>
     }
   }
 
+  /// Le avisa a la función de notificaciones (sin esperar respuesta ni mostrar errores)
+  void empujarAviso(String t, dynamic id) {
+    if (id == null) return;
+    db.functions
+        .invoke('enviar-push', body: {'tabla': t, 'id': id})
+        .then((_) {}, onError: (_) {});
+  }
+
   Future<bool> insertar(Map<String, dynamic> datos) async {
     if (enviando) return false;
     setState(() => enviando = true);
     var bien = false;
     try {
-      await db.from(tabla).insert({
+      final fila = await db.from(tabla).insert({
         ...datos,
         if (privado) 'para': widget.otro,
         if (esGrupo) 'grupo': widget.grupo,
         if (respondiendo != null) 'respuesta_a': respondiendo!['id'],
-      });
+      }).select('id').single();
+      if (!esGrupo) empujarAviso(tabla, fila['id']);
       respondiendo = null;
       bien = true;
     } catch (e) {

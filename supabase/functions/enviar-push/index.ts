@@ -62,12 +62,30 @@ async function bloqueados(a: string, b: string): Promise<boolean> {
 }
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-secreto") !== Deno.env.get("WEBHOOK_SECRETO")) {
-    return new Response("no autorizado", { status: 401 });
+  let table: string;
+  let record: any;
+  if (req.headers.get("x-secreto") === Deno.env.get("WEBHOOK_SECRETO")) {
+    // Modo webhook de la base de datos
+    ({ table, record } = await req.json());
+    console.log("webhook de", table);
+  } else {
+    // Modo celular: la app de quien manda el mensaje nos avisa justo después de enviarlo
+    const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const { data: u } = await supabase.auth.getUser(jwt);
+    if (!u?.user) return new Response("no autorizado", { status: 401 });
+    const cuerpoPeticion = await req.json();
+    table = cuerpoPeticion.tabla;
+    if (table !== "privados" && table !== "mensajes") return new Response("tabla no esperada", { status: 400 });
+    const columna = table === "privados" ? "de" : "autor";
+    const { data: fila } = await supabase.from(table).select("*")
+      .eq("id", cuerpoPeticion.id).eq(columna, u.user.id).maybeSingle();
+    if (!fila) return new Response("no encontrado");
+    if (Date.now() - new Date(fila.creado).getTime() > 2 * 60 * 1000) return new Response("muy viejo");
+    record = fila;
+    console.log("aviso desde el celular de", table);
   }
-  const { table, record } = await req.json();
-  console.log("webhook de", table);
   if (!record) return new Response("sin datos");
+  if (table === "privados" && record.entregado === true) return new Response("ya entregado");
 
   if (table === "privados") {
     if (!record.de || !record.para) return new Response("sin datos");

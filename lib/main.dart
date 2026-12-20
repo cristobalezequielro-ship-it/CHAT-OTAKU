@@ -217,7 +217,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     iniciarNotificaciones();
     WidgetsBinding.instance.addPostFrameCallback((_) => mostrarAdvertencias(context));
     latir();
-    latido = Timer.periodic(const Duration(seconds: 45), (_) => latir());
+    latido = Timer.periodic(const Duration(seconds: 75), (_) => latir());
     entregas = db
         .from('privados')
         .stream(primaryKey: ['id'])
@@ -229,8 +229,10 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     }, onError: (_) {});
     miTemaPerfil.addListener(sincronizarTema);
     revisarAdmin();
-    relojAdmin =
-        Timer.periodic(const Duration(seconds: 60), (_) => revisarAdmin());
+    // Los admins se revisan cada minuto; el resto, cada 5 (menos carga para la base de datos)
+    relojAdmin = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (esAdmin.value || ++tickAdmin % 5 == 0) revisarAdmin();
+    });
     avisos = db
         .from('avisos')
         .stream(primaryKey: ['id'])
@@ -244,6 +246,7 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     }, onError: (_) {});
   }
 
+  int tickAdmin = 0;
   int? ultimoPv;
 
   /// Muestra el aviso animado cuando llega un mensaje privado nuevo
