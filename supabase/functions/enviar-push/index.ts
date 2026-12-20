@@ -85,6 +85,11 @@ Deno.serve(async (req) => {
     console.log("aviso desde el celular de", table);
   }
   if (!record) return new Response("sin datos");
+  // Autoprueba: si la función no puede leer sus tablas, aquí se ve el motivo
+  const llave = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const prueba = await supabase.from("tokens_push").select("token", { count: "exact", head: true });
+  console.log("autoprueba tokens_push:", prueba.count, prueba.error ? prueba.error.message : "sin error",
+    "| llave:", llave.slice(0, 6), llave.length);
   if (table === "privados" && record.entregado === true) return new Response("ya entregado");
 
   if (table === "privados") {
@@ -96,7 +101,8 @@ Deno.serve(async (req) => {
       .eq("quien", record.para).eq("otro", record.de).limit(1);
     if (sil && sil.length) return new Response("silenciado");
     if (await noMolestar(record.para)) return new Response("no molestar");
-    const { data: tokens } = await supabase.from("tokens_push").select("token").eq("usuario", record.para);
+    const { data: tokens, error: errTokens } = await supabase.from("tokens_push").select("token").eq("usuario", record.para);
+    if (errTokens) console.log("error leyendo tokens:", errTokens.message);
     if (!tokens || !tokens.length) { console.log("sin tokens para", record.para); return new Response("sin tokens"); }
     const { data: quien } = await supabase.from("perfiles").select("nombre").eq("id", record.de).maybeSingle();
     const cuerpo = record.tipo
