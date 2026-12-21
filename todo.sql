@@ -2883,9 +2883,9 @@ alter table public.notas_musica add column if not exists titulo text
 alter table public.notas_musica add column if not exists artista text
   check (artista is null or char_length(artista) <= 120);
 alter table public.notas_musica add column if not exists portada text
-  check (portada is null or (char_length(portada) <= 400 and portada ~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'));
+  check (portada is null or (char_length(portada) <= 400 and portada ~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'));
 alter table public.notas_musica add column if not exists preview text
-  check (preview is null or (char_length(preview) <= 400 and preview ~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'));
+  check (preview is null or (char_length(preview) <= 400 and preview ~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'));
 drop function if exists public.poner_nota(text, text);
 drop function if exists public.notas_activas();
 create or replace function public.poner_nota(t text, ti text, ar text, po text, pr text, en text)
@@ -2985,8 +2985,8 @@ begin
     end;
     if jsonb_typeof(j) <> 'object' or coalesce(j->>'t', '') = '' or char_length(j->>'t') > 120
        or char_length(coalesce(j->>'a', '')) > 120
-       or (coalesce(j->>'p', '') <> '' and (char_length(j->>'p') > 400 or j->>'p' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
-       or (coalesce(j->>'u', '') <> '' and (char_length(j->>'u') > 400 or j->>'u' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
+       or (coalesce(j->>'p', '') <> '' and (char_length(j->>'p') > 400 or j->>'p' !~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'))
+       or (coalesce(j->>'u', '') <> '' and (char_length(j->>'u') > 400 or j->>'u' !~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'))
        or (coalesce(j->>'e', '') <> '' and (char_length(j->>'e') > 400 or j->>'e' !~* '^https://')) then
       raise exception 'Esa canción no es válida';
     end if;
@@ -4454,3 +4454,11 @@ begin
   end if;
 end $$;
 grant select, insert, update, delete on public.migraciones to service_role;
+
+-- ===== version 29: canciones de Deezer en notas y privados =====
+alter table public.notas_musica drop constraint if exists notas_musica_portada_check;
+alter table public.notas_musica drop constraint if exists notas_musica_preview_check;
+alter table public.notas_musica add constraint notas_musica_portada_check
+  check (portada is null or (char_length(portada) <= 400 and portada ~ $re$^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/$re$));
+alter table public.notas_musica add constraint notas_musica_preview_check
+  check (preview is null or (char_length(preview) <= 400 and preview ~ $re$^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/$re$));

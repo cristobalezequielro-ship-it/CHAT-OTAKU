@@ -62,8 +62,8 @@ begin
     end;
     if jsonb_typeof(j) <> 'object' or coalesce(j->>'t', '') = '' or char_length(j->>'t') > 120
        or char_length(coalesce(j->>'a', '')) > 120
-       or (coalesce(j->>'p', '') <> '' and (char_length(j->>'p') > 400 or j->>'p' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
-       or (coalesce(j->>'u', '') <> '' and (char_length(j->>'u') > 400 or j->>'u' !~ '^https://[A-Za-z0-9.-]+\.(mzstatic|apple)\.com/'))
+       or (coalesce(j->>'p', '') <> '' and (char_length(j->>'p') > 400 or j->>'p' !~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'))
+       or (coalesce(j->>'u', '') <> '' and (char_length(j->>'u') > 400 or j->>'u' !~ '^https://[A-Za-z0-9.-]+\.((mzstatic|apple)\.com|dzcdn\.net)/'))
        or (coalesce(j->>'e', '') <> '' and (char_length(j->>'e') > 400 or j->>'e' !~* '^https://')) then
       raise exception 'Esa canción no es válida';
     end if;
