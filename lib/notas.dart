@@ -16,39 +16,95 @@ class Cancion {
   final String? portada, preview, enlace;
 }
 
-/// Busca canciones (sin pegar enlaces) en el catálogo público de Apple Music
-Future<List<Cancion>> buscarCanciones(String texto) async {
+Future<dynamic> _pedirJson(Uri direccion) async {
   final cliente = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
-    final direccion = Uri.https('itunes.apple.com', '/search', {
-      'term': texto,
-      'media': 'music',
-      'entity': 'song',
-      'limit': '25',
-      'country': 'MX',
-    });
     final pedido = await cliente.getUrl(direccion);
     final respuesta = await pedido.close().timeout(const Duration(seconds: 10));
     if (respuesta.statusCode != 200) throw 'Sin respuesta (${respuesta.statusCode})';
-    final json = jsonDecode(await utf8.decodeStream(respuesta)) as Map;
-    final lista = (json['results'] as List?) ?? [];
-    final salida = <Cancion>[];
-    for (final r in lista) {
-      final m = r as Map;
-      final preview = m['previewUrl'] as String?;
-      if (preview == null || m['trackName'] == null) continue;
-      salida.add(Cancion(
-        m['trackName'] as String,
-        (m['artistName'] as String?) ?? '',
-        (m['artworkUrl100'] as String?)?.replaceAll('100x100', '300x300'),
-        preview,
-        m['trackViewUrl'] as String?,
-      ));
-    }
-    return salida;
+    return jsonDecode(await utf8.decodeStream(respuesta));
   } finally {
     cliente.close();
   }
+}
+
+Future<List<Cancion>> _desdeApple(String texto, String pais) async {
+  final json = await _pedirJson(Uri.https('itunes.apple.com', '/search', {
+    'term': texto,
+    'media': 'music',
+    'entity': 'song',
+    'limit': '40',
+    'country': pais,
+  })) as Map;
+  final salida = <Cancion>[];
+  for (final r in (json['results'] as List?) ?? []) {
+    final m = r as Map;
+    final preview = m['previewUrl'] as String?;
+    if (preview == null || m['trackName'] == null) continue;
+    salida.add(Cancion(
+      m['trackName'] as String,
+      (m['artistName'] as String?) ?? '',
+      (m['artworkUrl100'] as String?)?.replaceAll('100x100', '300x300'),
+      preview,
+      m['trackViewUrl'] as String?,
+    ));
+  }
+  return salida;
+}
+
+Future<List<Cancion>> _desdeDeezer(String texto) async {
+  final json = await _pedirJson(
+      Uri.https('api.deezer.com', '/search', {'q': texto, 'limit': '40'})) as Map;
+  final salida = <Cancion>[];
+  for (final r in (json['data'] as List?) ?? []) {
+    final m = r as Map;
+    final preview = m['preview'] as String?;
+    if (preview == null || preview.isEmpty || m['title'] == null) continue;
+    final album = (m['album'] as Map?) ?? {};
+    final artista = (m['artist'] as Map?) ?? {};
+    salida.add(Cancion(
+      m['title'] as String,
+      (artista['name'] as String?) ?? '',
+      (album['cover_big'] ?? album['cover_medium']) as String?,
+      preview,
+      m['link'] as String?,
+    ));
+  }
+  return salida;
+}
+
+/// Busca canciones (sin pegar enlaces) en varios catálogos públicos a la vez
+/// (Apple Music en México, EE. UU. y Japón, y Deezer) y junta los resultados
+Future<List<Cancion>> buscarCanciones(String texto) async {
+  final fuentes = <Future<List<Cancion>>>[
+    _desdeApple(texto, 'MX'),
+    _desdeApple(texto, 'US'),
+    _desdeApple(texto, 'JP'),
+    _desdeDeezer(texto),
+  ];
+  final listas = <List<Cancion>>[];
+  Object? ultimoError;
+  await Future.wait(fuentes.map((f) async {
+    try {
+      listas.add(await f);
+    } catch (e) {
+      ultimoError = e;
+    }
+  }));
+  if (listas.isEmpty && ultimoError != null) throw ultimoError!;
+  // se intercalan para que salgan variadas, sin repetir título + artista
+  final vistas = <String>{};
+  final salida = <Cancion>[];
+  final mas = listas.fold<int>(0, (a, l) => l.length > a ? l.length : a);
+  for (var i = 0; i < mas; i++) {
+    for (final l in listas) {
+      if (i >= l.length) continue;
+      final c = l[i];
+      final clave = '${c.titulo}|${c.artista}'.toLowerCase().trim();
+      if (vistas.add(clave)) salida.add(c);
+    }
+  }
+  return salida;
 }
 
 /// Abre el buscador y devuelve la canción elegida (para mandarla en un chat)
@@ -204,11 +260,23 @@ class _BuscadorCancionesState extends State<_BuscadorCanciones> {
 
   static const sugerencias = [
     'Anime openings',
+    'Anime endings',
+    'J-pop',
+    'J-rock',
+    'Vocaloid',
     'Reggaeton',
+    'Corridos',
     'Phonk',
     'Rock en español',
+    'K-pop',
     'Pop',
     'Lo-fi',
+    'Rap',
+    'Metal',
+    'Electrónica',
+    'Banda',
+    'Cumbia',
+    'Baladas',
   ];
 
   @override
