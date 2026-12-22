@@ -270,10 +270,11 @@ class _InfoGrupoState extends State<InfoGrupo> {
       if (recorte == null) return;
       await accion(() async {
         final ruta = '${widget.usuario.id}/'
-            'grupo${DateTime.now().millisecondsSinceEpoch}.png';
+            'grupo${DateTime.now().millisecondsSinceEpoch}.${esJpeg(recorte) ? 'jpg' : 'png'}';
         await db.storage.from('fotos').uploadBinary(ruta, recorte,
-            fileOptions: const FileOptions(
-                contentType: 'image/png', cacheControl: '31536000'));
+            fileOptions: FileOptions(
+                contentType: esJpeg(recorte) ? 'image/jpeg' : 'image/png',
+                cacheControl: '31536000'));
         await db.rpc('grupo_editar', params: {
           'g': widget.id,
           'n': g['nombre'],

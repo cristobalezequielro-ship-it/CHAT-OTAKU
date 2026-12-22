@@ -2,14 +2,35 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:image/image.dart' as img;
 
 import 'estilo.dart';
 import 'main.dart';
 
+/// Pasa un PNG a JPEG si no tiene transparencia (en otro hilo, para no trabar la app)
+Uint8List _aliviar(Uint8List png) {
+  try {
+    final imagen = img.decodePng(png);
+    if (imagen == null) return png;
+    for (final p in imagen) {
+      if (p.a < 255) return png;
+    }
+    final jpg = img.encodeJpg(imagen, quality: 85);
+    return jpg.length < png.length ? Uint8List.fromList(jpg) : png;
+  } catch (_) {
+    return png;
+  }
+}
+
+/// ¿Estos bytes son un JPEG?
+bool esJpeg(Uint8List b) => b.length > 2 && b[0] == 0xFF && b[1] == 0xD8;
+
 /// Mueve y acerca la imagen para elegir qué parte se ve.
-/// Devuelve un PNG con lo que quedó dentro del cuadro.
+/// Devuelve lo que quedó dentro del cuadro: un JPEG (pesa mucho menos) o,
+/// si la imagen tiene partes transparentes, un PNG.
 class Recortar extends StatefulWidget {
   const Recortar(
       {super.key,
@@ -71,7 +92,8 @@ class _RecortarState extends State<Recortar> {
           pixelRatio: widget.anchoFinal / borde.size.width);
       final datos = await foto.toByteData(format: ui.ImageByteFormat.png);
       foto.dispose();
-      if (mounted) Navigator.pop(context, datos!.buffer.asUint8List());
+      final aliviada = await compute(_aliviar, datos!.buffer.asUint8List());
+      if (mounted) Navigator.pop(context, aliviada);
     } catch (e) {
       if (mounted) {
         avisar(context, 'No se pudo recortar: $e');

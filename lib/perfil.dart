@@ -781,7 +781,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         source: ImageSource.gallery,
         maxWidth: 1600,
         maxHeight: 1600,
-        imageQuality: 90);
+        imageQuality: 85);
     if (imagen == null || !mounted) return null;
     final original = await imagen.readAsBytes();
     if (!mounted) return null;
@@ -795,10 +795,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
     if (recorte == null || !mounted) return null;
     setState(() => subiendo = true);
     final ruta = '${widget.usuario.id}/'
-        '$columna${DateTime.now().millisecondsSinceEpoch}.png';
+        '$columna${DateTime.now().millisecondsSinceEpoch}.${esJpeg(recorte) ? 'jpg' : 'png'}';
     await db.storage.from('fotos').uploadBinary(ruta, recorte,
-        fileOptions: const FileOptions(
-            contentType: 'image/png', cacheControl: '31536000'));
+        fileOptions: FileOptions(
+            contentType: esJpeg(recorte) ? 'image/jpeg' : 'image/png',
+            cacheControl: '31536000'));
     await db
         .from('perfiles')
         .update({columna: ruta}).eq('id', widget.usuario.id);
