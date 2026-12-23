@@ -140,3 +140,9 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Fotos de una sola vez: privados.una_vez/abierta_en, abrir_una_vez (el receptor tiene 60 s para descargar), el archivo se conserva para reportes (borrar solo marca borrado=true). App: BotonUnaVez y FotoUnaVez en lib/extras.dart.
 - Funcion nueva archivo_privado_reportado (NO confundir con archivo_reportado, que es de los medios del muro).
 - Minijuego Reflejos (lib/juego_reflejos.dart, clave 'reflejos').
+
+## Pendientes anotados (no hechos aun)
+- Poder reportar una foto de una vez aunque el que la mando la borre (hoy el receptor deja de ver el mensaje borrado y no puede reportarlo).
+- Audios de una sola vez (mismas reglas que las fotos: edad, estrellas, archivo conservado para reportes).
+- Borrado automatico a los 30 dias de fotos/audios de una vez sin reporte pendiente (borrar el archivo con la API de storage, no solo la fila) y limite diario (propuesto 20).
+- Buscador en el panel de admin (solo mega) de fotos de una vez por codigo de usuario, con registro de quien las vio.
