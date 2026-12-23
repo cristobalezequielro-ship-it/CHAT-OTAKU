@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'estilo.dart';
+import 'juego_reflejos.dart';
 import 'main.dart';
 
 /// Datos de cada mascota: nombre bonito, rareza y color
@@ -38,6 +39,7 @@ const _juegos = {
   'carriles': ['Carriles', 'Corre por 3 carriles: desliza a los lados para esquivar, hacia arriba para saltar. Junta monedas.'],
   'atrapa': ['Atrapa', 'Mueve a tu mascota con el dedo y atrapa las frutas. Esquiva las bombas (3 vidas). Cada nivel es más difícil.'],
   'parejas': ['Parejas', 'Encuentra las parejas de animales. Cada ronda trae más cartas: 12, 16, 24 y 32.'],
+  'reflejos': ['Reflejos', 'Toca la estrella antes de que se escape. Cada vez va más rápido. Dura 30 segundos.'],
 };
 
 class _EstiloJuego {
@@ -51,6 +53,7 @@ const _estiloJuego = {
   'carriles': _EstiloJuego(Icons.route, Color(0xFF38BDF8), Color(0xFF6366F1)),
   'atrapa': _EstiloJuego(Icons.shopping_basket, Color(0xFF34D399), Color(0xFF059669)),
   'parejas': _EstiloJuego(Icons.style, Color(0xFFFBBF24), Color(0xFFF97316)),
+  'reflejos': _EstiloJuego(Icons.bolt, Color(0xFFA78BFA), Color(0xFFEC4899)),
 };
 
 /// Avisa en el chat general que estás jugando (null = ya no)
@@ -644,6 +647,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
       'atrapa' => const JuegoAtrapa(),
       'parejas' => const JuegoParejas(),
       'carriles' => const JuegoCarriles(),
+      'reflejos' => const JuegoReflejos(),
       _ => const JuegoSaltador(),
     };
     await abrir<void>(context, pantalla);

@@ -134,3 +134,9 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Imagenes: fotos de perfil/portada/grupo se suben como JPEG (lib/recortar.dart, paquete image); PNG solo si hay transparencia. cached_network_image en la app.
 - Reglas del proyecto (no romper): nunca pedir ni guardar secretos; menores de 16 sin fotos/archivos en privado; sin archivos entre adulto y menor de 18; premium/dinero real solo mayores de 18 y despues de Google Play; cajas con monedas gratis y probabilidades visibles; no hay intercambio de mascotas todavia.
 - Plan hasta el 31 de diciembre de 2026: ver documento "Plan Chat Otaku hasta el 31 de diciembre" (prueba cerrada de Google Play con 12+ testers 14 dias; config.json remoto para poder volver a Supabase; fotos de una vez; encuesta de animaciones; tienda; intercambio de monedas).
+
+## Version 30 (sql/parte9.sql)
+- Solicitudes de mensaje: tabla solicitudes (max 3 mensajes hasta que la otra persona acepte/rechace; responder la acepta), estado_solicitud, responder_solicitud, trigger revisar_solicitud. App: BarraSolicitud (lib/extras.dart, consulta cada 20 s) arriba del chat privado.
+- Fotos de una sola vez: privados.una_vez/abierta_en, abrir_una_vez (el receptor tiene 60 s para descargar), el archivo se conserva para reportes (borrar solo marca borrado=true). App: BotonUnaVez y FotoUnaVez en lib/extras.dart.
+- Funcion nueva archivo_privado_reportado (NO confundir con archivo_reportado, que es de los medios del muro).
+- Minijuego Reflejos (lib/juego_reflejos.dart, clave 'reflejos').

@@ -16,6 +16,7 @@ import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
+import 'extras.dart';
 import 'musica.dart';
 import 'notas.dart';
 import 'perfil.dart';
@@ -710,7 +711,13 @@ class _ConversacionState extends State<Conversacion>
                           style: TextStyle(color: gris, fontSize: 12)),
                     ),
                   ),
-                if (archivo != null && tipo != null)
+                if (archivo != null && tipo != null && m['una_vez'] == true)
+                  FotoUnaVez(
+                      key: ValueKey('uv${m['id']}'),
+                      id: (m['id'] as num).toInt(),
+                      mio: mio,
+                      abierta: m['abierta_en'] != null)
+                else if (archivo != null && tipo != null)
                   Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -859,6 +866,7 @@ class _ConversacionState extends State<Conversacion>
     super.build(context);
     final cita = respondiendo;
     return Column(children: [
+      if (privado) BarraSolicitud(otro: widget.otro!),
       Expanded(child: lista()),
       if (cita != null)
         ListTile(
@@ -926,6 +934,7 @@ class _ConversacionState extends State<Conversacion>
                 onPressed: enviando ? null : compartirMusica,
                 icon: Icon(Icons.music_note_outlined, color: gris),
               ),
+            if (privado && !esGrupo) BotonUnaVez(otro: widget.otro!),
             if (!esGrupo)
               IconButton(
                 tooltip: privado ? 'Foto o video' : 'Foto (la revisa un admin)',
