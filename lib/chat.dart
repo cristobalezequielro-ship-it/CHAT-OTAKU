@@ -167,13 +167,16 @@ class _ChatState extends State<Chat> {
             subtitle: const Text('Copia el link de descarga para mandarlo'),
             onTap: () async {
               Navigator.pop(hoja);
-              await Clipboard.setData(const ClipboardData(
-                  text: 'Descarga Chat Otaku, el chat para otakus: '
-                      'https://github.com/cristobalezequielro-ship-it/CHAT-OTAKU/releases/latest'));
+              await Clipboard.setData(ClipboardData(
+                  text: 'Descarga Chat Otaku, el chat para otakus: ' +
+                      (esPlay
+                          ? 'https://play.google.com/store/apps/details?id=com.chatotaku.chat_otaku'
+                          : 'https://github.com/cristobalezequielro-ship-it/CHAT-OTAKU/releases/latest')));
               if (!context.mounted) return;
               avisar(context, 'Link copiado. Pégalo en WhatsApp o donde quieras');
             },
           ),
+          if (!esPlay)
           ListTile(
             leading: const Icon(Icons.system_update),
             title: const Text('Buscar actualización'),
@@ -223,6 +226,7 @@ class _ChatState extends State<Chat> {
               abrir<void>(context, const PantallaSugerencias());
             },
           ),
+          if (!esPlay)
           ListTile(
             leading: const Icon(Icons.favorite),
             title: const Text('Apoyar el proyecto'),

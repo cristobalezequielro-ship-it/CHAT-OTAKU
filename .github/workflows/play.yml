@@ -37,7 +37,7 @@ jobs:
           PY
           cp -r icono/mipmap-* android/app/src/main/res/
       - run: flutter pub get
-      - run: flutter build appbundle --release --dart-define=VERSION=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
+      - run: flutter build appbundle --release --dart-define=PLAY=true --dart-define=VERSION=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
       - name: Firmar con la llave de subida
         env:
           CLAVE_ALMACEN: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

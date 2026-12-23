@@ -18,6 +18,9 @@ const clavePublica = 'sb_publishable_WrSiiN3Ny4lBPYemUbSNSQ_jlujrQtu';
 const regreso = 'com.chatotaku.app://login';
 const version = String.fromEnvironment('VERSION', defaultValue: 'local');
 
+/// Verdadero solo en la versión que se sube a Google Play (sin actualizador de GitHub ni donaciones)
+const esPlay = bool.fromEnvironment('PLAY');
+
 SupabaseClient get db => Supabase.instance.client;
 
 /// Sube de número cada vez que se bloquea o desbloquea a alguien

@@ -344,8 +344,9 @@ class _VerPerfilState extends State<VerPerfil> {
                           Icons.palette,
                           'Estilo',
                           () => abrir<void>(context, const ElegirEstilo())),
-                      Sello(Icons.favorite, 'Apoyar',
-                          () => abrir<void>(context, const Apoyo())),
+                      if (!esPlay)
+                        Sello(Icons.favorite, 'Apoyar',
+                            () => abrir<void>(context, const Apoyo())),
                     ]
                   : [
                       Sello(

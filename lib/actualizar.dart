@@ -35,6 +35,7 @@ bool _esMasNueva(List<int> a, List<int> b) {
 
 /// Devuelve 'nueva', 'al_dia' o 'error'
 Future<String> buscarActualizacion({bool forzar = false}) async {
+  if (esPlay) return 'al_dia'; // Google Play se encarga de las actualizaciones
   final ahora = DateTime.now();
   if (!forzar &&
       _ultimaRevision != null &&
