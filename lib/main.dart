@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'chat.dart';
 import 'actualizar.dart';
+import 'configuracion.dart';
 import 'aviso_pv.dart';
 import 'estilo.dart';
 import 'perfil.dart';
@@ -66,7 +67,14 @@ class QuitarTeclado extends NavigatorObserver {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: urlProyecto, anonKey: clavePublica);
+  final configuracion = await cargarConfiguracion(urlProyecto, clavePublica);
+  if (configuracion.mantenimiento.isNotEmpty) {
+    runApp(PantallaMantenimiento(
+        texto: configuracion.mantenimiento, reintentar: () => main()));
+    return;
+  }
+  await Supabase.initialize(
+      url: configuracion.url, anonKey: configuracion.clave);
   await cargarTema();
   runApp(const App());
 }
