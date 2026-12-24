@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import 'admin.dart' show fechaCorta;
+import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
