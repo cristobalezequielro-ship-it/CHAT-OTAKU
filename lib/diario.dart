@@ -195,15 +195,17 @@ class _DiarioState extends State<Diario> {
   Future<void> subir(bool video) => hacer(() async {
         final selector = ImagePicker();
         final archivo = video
-            ? await selector.pickVideo(source: ImageSource.gallery)
+            ? await selector.pickVideo(
+                source: ImageSource.gallery,
+                maxDuration: const Duration(seconds: 60))
             : await selector.pickImage(
                 source: ImageSource.gallery,
                 maxWidth: 1280,
                 maxHeight: 1280,
                 imageQuality: 80);
         if (archivo == null) return;
-        if (await archivo.length() > 15 * 1024 * 1024) {
-          throw 'El archivo pesa más de 15 MB';
+        if (await archivo.length() > 8 * 1024 * 1024) {
+          throw 'El archivo pesa más de 8 MB';
         }
         final nombre = archivo.path.toLowerCase();
         var extension = video ? 'mp4' : 'jpg';

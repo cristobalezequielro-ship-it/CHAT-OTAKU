@@ -10,6 +10,7 @@ import 'conversacion.dart';
 import 'cuenta.dart';
 import 'actualizar.dart';
 import 'sugerencias.dart';
+import 'encuesta.dart';
 import 'estado.dart';
 import 'gente.dart';
 import 'estilo.dart';
@@ -224,6 +225,16 @@ class _ChatState extends State<Chat> {
             onTap: () {
               Navigator.pop(hoja);
               abrir<void>(context, const PantallaSugerencias());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.how_to_vote_outlined),
+            title: const Text('Encuesta de adornos'),
+            subtitle: Text('Di cuáles animaciones y marcos te gustan',
+                style: TextStyle(color: gris)),
+            onTap: () {
+              Navigator.pop(hoja);
+              abrir<void>(context, const PantallaEncuesta());
             },
           ),
           if (!esPlay)

@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
 
 import 'estilo.dart';
 import 'main.dart';
@@ -98,6 +102,22 @@ class _BotonUnaVezState extends State<BotonUnaVez> {
 
   Future<void> mandar() async {
     FocusScope.of(context).unfocus();
+    final eleccion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (hoja) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+              leading: const Icon(Icons.photo),
+              title: const Text('Foto de una sola vez'),
+              onTap: () => Navigator.pop(hoja, 'foto')),
+          ListTile(
+              leading: const Icon(Icons.mic),
+              title: const Text('Audio de una sola vez'),
+              onTap: () => Navigator.pop(hoja, 'audio')),
+        ]),
+      ),
+    );
+    if (eleccion == null || !mounted) return;
     try {
       // Las mismas reglas de edad y estrellas que las fotos normales
       final razon = await db
@@ -106,22 +126,37 @@ class _BotonUnaVezState extends State<BotonUnaVez> {
         if (mounted) avisar(context, razon);
         return;
       }
-      final foto = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1280,
-          maxHeight: 1280,
-          imageQuality: 80);
-      if (foto == null || !mounted) return;
-      setState(() => subiendo = true);
       final yo = db.auth.currentUser!.id;
-      final ruta =
-          '$yo/${widget.otro}/${DateTime.now().millisecondsSinceEpoch}.jpg';
-      await db.storage.from('privados').uploadBinary(
-          ruta, await foto.readAsBytes(),
-          fileOptions: const FileOptions(contentType: 'image/jpeg'));
+      final ahora = DateTime.now().millisecondsSinceEpoch;
+      Uint8List bytes;
+      String ext, clase;
+      if (eleccion == 'foto') {
+        final foto = await ImagePicker().pickImage(
+            source: ImageSource.gallery,
+            maxWidth: 1280,
+            maxHeight: 1280,
+            imageQuality: 80);
+        if (foto == null || !mounted) return;
+        bytes = await foto.readAsBytes();
+        ext = 'jpg';
+        clase = 'image/jpeg';
+      } else {
+        final grabado = await showDialog<Uint8List>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => const _GrabarUnaVez());
+        if (grabado == null || !mounted) return;
+        bytes = grabado;
+        ext = 'm4a';
+        clase = 'audio/mp4';
+      }
+      setState(() => subiendo = true);
+      final ruta = '$yo/${widget.otro}/$ahora.$ext';
+      await db.storage.from('privados').uploadBinary(ruta, bytes,
+          fileOptions: FileOptions(contentType: clase));
       await db.from('privados').insert({
         'para': widget.otro,
-        'tipo': 'foto',
+        'tipo': eleccion,
         'archivo': ruta,
         'una_vez': true,
       });
@@ -134,7 +169,7 @@ class _BotonUnaVezState extends State<BotonUnaVez> {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: 'Foto de una sola vez',
+      tooltip: 'Foto o audio de una sola vez',
       visualDensity: VisualDensity.compact,
       onPressed: subiendo ? null : mandar,
       icon: Icon(subiendo ? Icons.hourglass_top : Icons.looks_one_outlined,
@@ -146,7 +181,12 @@ class _BotonUnaVezState extends State<BotonUnaVez> {
 /// Lo que se ve dentro de la burbuja
 class FotoUnaVez extends StatefulWidget {
   const FotoUnaVez(
-      {super.key, required this.id, required this.mio, required this.abierta});
+      {super.key,
+      required this.id,
+      required this.mio,
+      required this.abierta,
+      this.tipo = 'foto'});
+  final String tipo;
   final int id;
   final bool mio;
   final bool abierta;
@@ -167,15 +207,29 @@ class _FotoUnaVezState extends State<FotoUnaVez> {
       final Uint8List bytes = await db.storage.from('privados').download(ruta);
       if (!mounted) return;
       setState(() => usada = true);
-      final imagen = MemoryImage(bytes);
-      await showDialog<void>(
-        context: context,
-        builder: (dialogo) => GestureDetector(
-          onTap: () => Navigator.pop(dialogo),
-          child: InteractiveViewer(child: Image(image: imagen)),
-        ),
-      );
-      await imagen.evict();
+      if (widget.tipo == 'audio') {
+        final carpeta = await getTemporaryDirectory();
+        final archivo = File('${carpeta.path}/uv_${widget.id}.m4a');
+        await archivo.writeAsBytes(bytes);
+        if (!mounted) return;
+        await showDialog<void>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => _ReproducirUnaVez(archivo: archivo));
+        try {
+          await archivo.delete();
+        } catch (_) {}
+      } else {
+        final imagen = MemoryImage(bytes);
+        await showDialog<void>(
+          context: context,
+          builder: (dialogo) => GestureDetector(
+            onTap: () => Navigator.pop(dialogo),
+            child: InteractiveViewer(child: Image(image: imagen)),
+          ),
+        );
+        await imagen.evict();
+      }
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -189,9 +243,169 @@ class _FotoUnaVezState extends State<FotoUnaVez> {
     return TextButton.icon(
       onPressed: puede ? abrirFoto : null,
       icon: Icon(vista ? Icons.visibility_off : Icons.looks_one),
-      label: Text(vista
-          ? 'Foto abierta'
-          : (widget.mio ? 'Foto de una vez enviada' : 'Ver foto (1 vez)')),
+      label: Text(widget.tipo == 'audio'
+          ? (vista
+              ? 'Audio escuchado'
+              : (widget.mio
+                  ? 'Audio de una vez enviado'
+                  : 'Escuchar audio (1 vez)'))
+          : (vista
+              ? 'Foto abierta'
+              : (widget.mio ? 'Foto de una vez enviada' : 'Ver foto (1 vez)'))),
+    );
+  }
+}
+
+/// Ventana para grabar el audio de una sola vez (máximo 60 segundos)
+class _GrabarUnaVez extends StatefulWidget {
+  const _GrabarUnaVez();
+
+  @override
+  State<_GrabarUnaVez> createState() => _GrabarUnaVezState();
+}
+
+class _GrabarUnaVezState extends State<_GrabarUnaVez> {
+  final grabadora = AudioRecorder();
+  Timer? limite;
+  bool grabando = false;
+  String? ruta;
+
+  Future<void> empezar() async {
+    try {
+      if (!await grabadora.hasPermission()) {
+        if (mounted) {
+          avisar(context, 'Falta el permiso del micrófono');
+          Navigator.pop(context);
+        }
+        return;
+      }
+      final carpeta = await getTemporaryDirectory();
+      ruta = '${carpeta.path}/uv_envio.m4a';
+      await grabadora.start(const RecordConfig(encoder: AudioEncoder.aacLc),
+          path: ruta!);
+      limite = Timer(const Duration(seconds: 60), () => terminar(true));
+      if (mounted) setState(() => grabando = true);
+    } catch (e) {
+      if (mounted) {
+        avisar(context, 'No se pudo grabar: $e');
+        Navigator.pop(context);
+      }
+    }
+  }
+
+  Future<void> terminar(bool mandar) async {
+    limite?.cancel();
+    if (!grabando) return;
+    grabando = false;
+    Uint8List? datos;
+    try {
+      final r = await grabadora.stop();
+      if (r != null) {
+        final f = File(r);
+        if (mandar) datos = await f.readAsBytes();
+        await f.delete();
+      }
+    } catch (_) {}
+    if (mounted) Navigator.pop(context, datos);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    empezar();
+  }
+
+  @override
+  void dispose() {
+    limite?.cancel();
+    grabadora.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Audio de una sola vez'),
+      content: Row(children: [
+        const Icon(Icons.mic, color: Colors.redAccent),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Text(
+                grabando ? 'Grabando... (máximo 60 segundos)' : 'Preparando...')),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () => terminar(false), child: const Text('Cancelar')),
+        FilledButton(
+            onPressed: grabando ? () => terminar(true) : null,
+            child: const Text('Enviar')),
+      ],
+    );
+  }
+}
+
+/// Reproduce el audio una sola vez y no se puede repetir
+class _ReproducirUnaVez extends StatefulWidget {
+  const _ReproducirUnaVez({required this.archivo});
+  final File archivo;
+
+  @override
+  State<_ReproducirUnaVez> createState() => _ReproducirUnaVezState();
+}
+
+class _ReproducirUnaVezState extends State<_ReproducirUnaVez> {
+  VideoPlayerController? control;
+  bool termino = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = VideoPlayerController.file(widget.archivo);
+    control = c;
+    c.initialize().then((_) {
+      if (!mounted) return;
+      c.play();
+      c.addListener(() {
+        final v = c.value;
+        if (mounted &&
+            !termino &&
+            v.isInitialized &&
+            v.position >= v.duration) {
+          setState(() => termino = true);
+        }
+      });
+      setState(() {});
+    }).catchError((Object e) {
+      if (mounted) {
+        avisar(context, 'No se pudo reproducir');
+        Navigator.pop(context);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    control?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Audio de una sola vez'),
+      content: Row(children: [
+        Icon(termino ? Icons.check_circle : Icons.volume_up),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Text(termino
+                ? 'Listo. Ya no se puede volver a escuchar.'
+                : 'Reproduciendo...')),
+      ]),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(termino ? 'Cerrar' : 'Parar y cerrar')),
+      ],
     );
   }
 }

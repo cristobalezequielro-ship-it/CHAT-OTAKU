@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import 'admin_usuarios.dart';
 import 'archivos.dart';
 import 'diario.dart';
 import 'estilo.dart';
@@ -48,7 +49,7 @@ class _PanelAdminState extends State<PanelAdmin> {
           body: const Center(child: CircularProgressIndicator()));
     }
     return DefaultTabController(
-      length: esMega ? 8 : 5,
+      length: esMega ? 9 : 6,
       child: Scaffold(
         appBar: barra('Admin',
             abajo: TabBar(
@@ -61,6 +62,7 @@ class _PanelAdminState extends State<PanelAdmin> {
                 const Tab(text: 'Reportes'),
                 const Tab(text: 'Suspendidos'),
                 const Tab(text: 'Sugerencias'),
+                const Tab(text: 'Usuarios'),
                 if (esMega) const Tab(text: 'En línea'),
                 if (esMega) const Tab(text: 'Admins'),
                 if (esMega) const Tab(text: 'Registro'),
@@ -72,6 +74,7 @@ class _PanelAdminState extends State<PanelAdmin> {
           const _Reportes(),
           const _Suspendidos(),
           const _Sugerencias(),
+          PestanaUsuarios(mega: esMega),
           if (esMega) const _EnLinea(),
           if (esMega) const _Admins(),
           if (esMega) const _Registro(),
@@ -947,6 +950,7 @@ class _MediaReporte extends StatelessWidget {
     final ruta = f['archivo'] as String;
     final minus = ruta.toLowerCase();
     final video = minus.endsWith('.mp4') || minus.endsWith('.mov') || minus.endsWith('.webm');
+    final audio = minus.endsWith('.m4a') || minus.endsWith('.mp3');
     final publico = bucket == 'stickers' || bucket == 'fotos';
     Future<void> abrirGrande() async {
       try {
@@ -954,7 +958,7 @@ class _MediaReporte extends StatelessWidget {
             ? db.storage.from(bucket).getPublicUrl(ruta)
             : await urlFirmada(bucket, ruta);
         if (context.mounted) {
-          abrir<void>(context, Visor(direccion: direccion, video: video));
+          abrir<void>(context, Visor(direccion: direccion, video: video || audio));
         }
       } catch (e) {
         if (context.mounted) avisar(context, 'No se pudo abrir el archivo');
@@ -970,7 +974,11 @@ class _MediaReporte extends StatelessWidget {
           height: 150,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: publico
+            child: audio
+                ? Container(
+                    color: Colors.black26,
+                    child: Icon(Icons.mic, size: 48, color: gris))
+                : publico
                 ? Image(
                     image: CachedNetworkImageProvider(
                         db.storage.from(bucket).getPublicUrl(ruta)),

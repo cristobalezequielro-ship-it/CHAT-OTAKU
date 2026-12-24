@@ -107,15 +107,15 @@ class _GaleriaState extends State<Galeria> {
       final archivo = video
           ? await selector.pickVideo(
               source: ImageSource.gallery,
-              maxDuration: const Duration(minutes: 1))
+              maxDuration: const Duration(seconds: 60))
           : await selector.pickImage(
               source: ImageSource.gallery,
               maxWidth: 1280,
               maxHeight: 1280,
               imageQuality: 80);
       if (archivo == null || !mounted) return;
-      if (await archivo.length() > 15 * 1024 * 1024) {
-        throw 'El archivo pesa más de 15 MB';
+      if (await archivo.length() > 8 * 1024 * 1024) {
+        throw 'El archivo pesa más de 8 MB';
       }
       setState(() => subiendo = true);
       final nombre = archivo.path.toLowerCase();

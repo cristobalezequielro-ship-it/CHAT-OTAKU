@@ -257,8 +257,8 @@ class _ConversacionState extends State<Conversacion>
 
   Future<void> subir(
       Uint8List bytes, String extension, String clase, String tipo) async {
-    if (bytes.length > 15 * 1024 * 1024) {
-      avisar(context, 'El archivo pesa más de 15 MB');
+    if (bytes.length > 8 * 1024 * 1024) {
+      avisar(context, 'El archivo pesa más de 8 MB');
       return;
     }
     setState(() => subiendo = true);
@@ -313,7 +313,7 @@ class _ConversacionState extends State<Conversacion>
       final archivo = video
           ? await selector.pickVideo(
               source: ImageSource.gallery,
-              maxDuration: const Duration(minutes: 2))
+              maxDuration: const Duration(seconds: 60))
           : await selector.pickImage(
               source: ImageSource.gallery,
               maxWidth: 1280,
@@ -641,6 +641,13 @@ class _ConversacionState extends State<Conversacion>
             Text('Mensaje eliminado',
                 style: TextStyle(
                     color: gris, fontSize: 12, fontStyle: FontStyle.italic)),
+            if (privado && !suyo && m['una_vez'] == true)
+              TextButton(
+                  style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  onPressed: () => reportar((m['id'] as num).toInt()),
+                  child: const Text('Reportar', style: TextStyle(fontSize: 12))),
           ],
         ),
       );
@@ -716,6 +723,7 @@ class _ConversacionState extends State<Conversacion>
                       key: ValueKey('uv${m['id']}'),
                       id: (m['id'] as num).toInt(),
                       mio: mio,
+                      tipo: tipo,
                       abierta: m['abierta_en'] != null)
                 else if (archivo != null && tipo != null)
                   Column(

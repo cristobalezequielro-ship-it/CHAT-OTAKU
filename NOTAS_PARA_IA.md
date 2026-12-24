@@ -146,3 +146,10 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Audios de una sola vez (mismas reglas que las fotos: edad, estrellas, archivo conservado para reportes).
 - Borrado automatico a los 30 dias de fotos/audios de una vez sin reporte pendiente (borrar el archivo con la API de storage, no solo la fila) y limite diario (propuesto 20).
 - Buscador en el panel de admin (solo mega) de fotos de una vez por codigo de usuario, con registro de quien las vio.
+
+## v31 (parte10.sql)
+- Fotos Y audios de una vez (límite 20/día), reportar mensaje de una vez borrado (botón "Reportar" en el "Mensaje eliminado").
+- Límite de archivos 8 MB y videos de 60 s (bucket medios/privados en SQL; cliente en conversacion/muro/diario).
+- Encuesta de animaciones/marcos: `lib/encuesta.dart`, RPC encuesta_votar/encuesta_mis_votos/encuesta_resultados (solo mega).
+- Admin: pestaña "Usuarios" (`lib/admin_usuarios.dart`): ficha, notas internas, suspender, mega_banear, mega_una_vez + mega_pedir_archivo (motivo obligatorio, queda registrado).
+- Pendiente: borrado automático a los 30 días de archivos de una vez; texto de privacidad sobre revisión en casos serios.
