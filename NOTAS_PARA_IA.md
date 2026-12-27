@@ -153,3 +153,9 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Encuesta de animaciones/marcos: `lib/encuesta.dart`, RPC encuesta_votar/encuesta_mis_votos/encuesta_resultados (solo mega).
 - Admin: pestaña "Usuarios" (`lib/admin_usuarios.dart`): ficha, notas internas, suspender, mega_banear, mega_una_vez + mega_pedir_archivo (motivo obligatorio, queda registrado).
 - Pendiente: borrado automático a los 30 días de archivos de una vez; texto de privacidad sobre revisión en casos serios.
+
+## v32 (parte11.sql) economia
+- Adornos (animaciones/marcos) con niveles basico/normal/mejor/epico/exclusivo: `adorno_catalogo`, `adorno_dueno`, `adorno_progreso`; RPC adornos_lista, adorno_anuncio, adorno_comprar. Trigger `revisar_adorno` exige tenerlos (mega exento). Ya no se piden estrellas para marcos.
+- Anuncios SIMULADOS (`lib/anuncios.dart`, `anunciosReales=false`; `ajustes_app.anuncios_reales='no'`). Al conectar AdMob: poner 'si' y validar en servidor (SSV); entonces los RPC de cliente se bloquean.
+- Racha 10,15,20,25,30,40,100 (ciclo de 7); `duplicar_diario()` tras anuncio; anuncio=10 monedas; top semanal `reclamar_premios2()` (300/200/100 monedas, 3 gemas al 1o).
+- Pendiente: probar 10 min antes de desbloquear, avisos in-app 2-3/dia, precios de mascotas/accesorios, intercambios, suscripcion escalonada (fase 2, solo >=18 y Play Billing).

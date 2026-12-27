@@ -1,3 +1,5 @@
+import 'adornos_tienda.dart';
+import 'anuncios.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -486,9 +488,15 @@ class _PantallaMundoState extends State<PantallaMundo> {
 
   Future<void> iniciar() async {
     try {
-      final g = await db.rpc('reclamar_premios') as int;
-      if (g > 0 && mounted) {
-        avisar(context, '¡Ganaste $g gemas por tu puesto de la semana pasada!');
+      final r = await db.rpc('reclamar_premios2') as List;
+      if (r.isNotEmpty) {
+        final f = Map<String, dynamic>.from(r.first as Map);
+        final m = (f['monedas'] as num).toInt();
+        final g = (f['gemas'] as num).toInt();
+        if ((m > 0 || g > 0) && mounted) {
+          avisar(context,
+              '¡Premio por tu puesto de la semana pasada: $m monedas${g > 0 ? ' y $g gemas' : ''}!');
+        }
       }
     } catch (_) {}
     await cargar();
@@ -581,7 +589,27 @@ class _PantallaMundoState extends State<PantallaMundo> {
 
   Future<void> reclamar() => hacer(() async {
         final n = await db.rpc('reclamar_diario') as int;
-        if (mounted) avisar(context, '¡Ganaste $n monedas!');
+        if (!mounted) return;
+        avisar(context, '¡Ganaste $n monedas!');
+        final doble = await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: const Text('¿Duplicar tu premio?'),
+            content: Text('Mira 1 anuncio y gana otras $n monedas.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(d, false),
+                  child: const Text('No, gracias')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(d, true),
+                  child: const Text('Ver anuncio')),
+            ],
+          ),
+        );
+        if (doble == true && mounted && await verAnuncio(context)) {
+          final x = await db.rpc('duplicar_diario') as int;
+          if (mounted) avisar(context, '¡Otras $x monedas!');
+        }
       });
 
   Future<void> abrirHuevo() => hacer(() async {
@@ -900,7 +928,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
           const SizedBox(width: 6),
           Text('Top de la semana', style: titulo(18)),
         ]),
-        Text('Se reinicia el lunes. Los 3 primeros ganan gemas.',
+        Text('Se reinicia el lunes. Los 3 primeros ganan monedas.',
             style: TextStyle(color: gris, fontSize: 12)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
@@ -1240,6 +1268,10 @@ class _PantallaMundoState extends State<PantallaMundo> {
 
   List<Widget> seccionTienda() => [
         tarjeta([
+          titulito('Adornos', 'Animaciones y marcos para tu perfil'),
+          SeccionAdornos(alCambiar: cargar),
+        ]),
+        tarjeta([
           titulito('Huevo sorpresa', 'Cuesta 100 monedas. Se gana jugando, no se compra con dinero.'),
           Container(
             width: double.infinity,
@@ -1345,7 +1377,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
           const SizedBox(height: 8),
           Text(
               'Las monedas son gratis: entra cada día (más días seguidos = más monedas) y juega. '
-              'Las gemas se ganan siendo top 3 de la semana en un juego (3, 2 y 1 gemas cada lunes).',
+              'El top 3 semanal gana monedas (300, 200 y 100) y el 1.º también 3 gemas cada lunes.',
               style: TextStyle(color: gris, fontSize: 12)),
         ]),
       ];
