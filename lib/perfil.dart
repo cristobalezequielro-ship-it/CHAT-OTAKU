@@ -799,6 +799,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         fileOptions: FileOptions(
             contentType: esJpeg(recorte) ? 'image/jpeg' : 'image/png',
             cacheControl: '31536000'));
+    if (columna == 'foto') await subirMini(ruta, recorte);
     await db
         .from('perfiles')
         .update({columna: ruta}).eq('id', widget.usuario.id);
@@ -808,7 +809,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         !viejo.startsWith('http') &&
         viejo.startsWith('${widget.usuario.id}/')) {
       try {
-        await db.storage.from('fotos').remove([viejo]);
+        await db.storage.from('fotos').remove([viejo, rutaMini(viejo)]);
       } catch (_) {}
     }
     return ruta;

@@ -275,6 +275,7 @@ class _InfoGrupoState extends State<InfoGrupo> {
             fileOptions: FileOptions(
                 contentType: esJpeg(recorte) ? 'image/jpeg' : 'image/png',
                 cacheControl: '31536000'));
+        await subirMini(ruta, recorte);
         await db.rpc('grupo_editar', params: {
           'g': widget.id,
           'n': g['nombre'],

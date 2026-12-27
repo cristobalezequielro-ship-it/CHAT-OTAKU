@@ -133,9 +133,9 @@ class _BotonUnaVezState extends State<BotonUnaVez> {
       if (eleccion == 'foto') {
         final foto = await ImagePicker().pickImage(
             source: ImageSource.gallery,
-            maxWidth: 1280,
-            maxHeight: 1280,
-            imageQuality: 80);
+            maxWidth: 1024,
+            maxHeight: 1024,
+            imageQuality: 70);
         if (foto == null || !mounted) return;
         bytes = await foto.readAsBytes();
         ext = 'jpg';

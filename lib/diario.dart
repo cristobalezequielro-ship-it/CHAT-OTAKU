@@ -200,8 +200,8 @@ class _DiarioState extends State<Diario> {
                 maxDuration: const Duration(seconds: 60))
             : await selector.pickImage(
                 source: ImageSource.gallery,
-                maxWidth: 1280,
-                maxHeight: 1280,
+                maxWidth: 1024,
+                maxHeight: 1024,
                 imageQuality: 80);
         if (archivo == null) return;
         if (await archivo.length() > 8 * 1024 * 1024) {

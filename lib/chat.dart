@@ -38,6 +38,12 @@ class Chat extends StatefulWidget {
 }
 
 class _ChatState extends State<Chat> {
+  @override
+  void initState() {
+    super.initState();
+    migrarMiMini();
+  }
+
   final paginas = PageController();
   int pagina = 0;
 

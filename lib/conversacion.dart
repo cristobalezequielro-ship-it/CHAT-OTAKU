@@ -316,9 +316,9 @@ class _ConversacionState extends State<Conversacion>
               maxDuration: const Duration(seconds: 60))
           : await selector.pickImage(
               source: ImageSource.gallery,
-              maxWidth: 1280,
-              maxHeight: 1280,
-              imageQuality: 80);
+              maxWidth: 1024,
+              maxHeight: 1024,
+              imageQuality: 70);
       if (archivo == null || !mounted) return;
       final nombre = archivo.path.toLowerCase();
       var extension = video ? 'mp4' : 'jpg';

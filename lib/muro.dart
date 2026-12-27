@@ -110,9 +110,9 @@ class _GaleriaState extends State<Galeria> {
               maxDuration: const Duration(seconds: 60))
           : await selector.pickImage(
               source: ImageSource.gallery,
-              maxWidth: 1280,
-              maxHeight: 1280,
-              imageQuality: 80);
+              maxWidth: 1024,
+              maxHeight: 1024,
+              imageQuality: 70);
       if (archivo == null || !mounted) return;
       if (await archivo.length() > 8 * 1024 * 1024) {
         throw 'El archivo pesa más de 8 MB';

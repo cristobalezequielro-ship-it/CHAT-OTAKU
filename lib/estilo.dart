@@ -1,7 +1,11 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'adornos.dart';
@@ -726,6 +730,48 @@ class _BotonState extends State<Boton> with SingleTickerProviderStateMixin {
 }
 
 /// Foto de perfil con aro
+/// Ruta de la miniatura (128 px) de una foto de la carpeta fotos
+String rutaMini(String ruta) {
+  final i = ruta.lastIndexOf('.');
+  return '${i < 0 ? ruta : ruta.substring(0, i)}_s.jpg';
+}
+
+Uint8List _hacerMini(Uint8List datos) {
+  final imagen = img.decodeImage(datos);
+  if (imagen == null) return datos;
+  final chica = img.copyResize(imagen,
+      width: imagen.width >= imagen.height ? 128 : null,
+      height: imagen.height > imagen.width ? 128 : null);
+  return Uint8List.fromList(img.encodeJpg(chica, quality: 70));
+}
+
+/// Sube la miniatura junto a la foto: así las listas y el chat gastan ~6 KB en vez de ~300 KB
+Future<void> subirMini(String ruta, Uint8List bytes) async {
+  try {
+    final m = await compute(_hacerMini, bytes);
+    await db.storage.from('fotos').uploadBinary(rutaMini(ruta), m,
+        fileOptions: const FileOptions(
+            contentType: 'image/jpeg', cacheControl: '31536000', upsert: true));
+  } catch (_) {}
+}
+
+/// Crea la miniatura de mi foto de perfil si todavía no existe (se hace una sola vez)
+Future<void> migrarMiMini() async {
+  try {
+    final id = db.auth.currentUser?.id;
+    if (id == null) return;
+    final f =
+        await db.from('perfiles').select('foto').eq('id', id).maybeSingle();
+    final ruta = f?['foto'] as String?;
+    if (ruta == null || ruta.startsWith('http') || !ruta.startsWith('$id/')) return;
+    final nombre = rutaMini(ruta).substring(id.length + 1);
+    final hay = await db.storage.from('fotos').list(path: id);
+    if (hay.any((o) => o.name == nombre)) return;
+    final bytes = await db.storage.from('fotos').download(ruta);
+    await subirMini(ruta, bytes);
+  } catch (_) {}
+}
+
 class Avatar extends StatelessWidget {
   const Avatar(
       {super.key,
@@ -746,6 +792,10 @@ class Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final direccion =
         ruta != null ? db.storage.from('fotos').getPublicUrl(ruta!) : url;
+    // Para avatares chicos se usa la miniatura (si existe)
+    final miniatura = ruta != null && radio <= 40
+        ? db.storage.from('fotos').getPublicUrl(rutaMini(ruta!))
+        : null;
     final foto = Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
@@ -757,13 +807,28 @@ class Avatar extends StatelessWidget {
       child: CircleAvatar(
         radius: radio,
         backgroundColor: tema.carta,
-        backgroundImage: direccion == null
-            ? null
-            : ResizeImage.resizeIfNeeded(
-                (radio * 5).round(), null, CachedNetworkImageProvider(direccion)),
         child: direccion == null
             ? Icon(Icons.person, size: radio, color: gris)
-            : null,
+            : ClipOval(
+                child: CachedNetworkImage(
+                  imageUrl: miniatura ?? direccion,
+                  width: radio * 2,
+                  height: radio * 2,
+                  fit: BoxFit.cover,
+                  memCacheWidth: (radio * 5).round(),
+                  // Si no hay miniatura todavía, se usa la foto original
+                  errorWidget: (_, __, ___) => miniatura == null
+                      ? Icon(Icons.person, size: radio, color: gris)
+                      : CachedNetworkImage(
+                          imageUrl: direccion,
+                          width: radio * 2,
+                          height: radio * 2,
+                          fit: BoxFit.cover,
+                          memCacheWidth: (radio * 5).round(),
+                          errorWidget: (_, __, ___) =>
+                              Icon(Icons.person, size: radio, color: gris)),
+                ),
+              ),
       ),
     );
     final Widget resultado =
