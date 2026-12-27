@@ -14,3 +14,10 @@ Aprueba solo las imágenes claramente limpias. Lo dudoso se queda en el panel de
    - `SUPABASE_URL`: Supabase > Project Settings > API > Project URL.
    - `SUPABASE_SERVICE_KEY`: la llave **secret** de esa misma pantalla. Solo va en este archivo.
 5. Corre: `python revisar.py`. Déjalo abierto. Para parar: Ctrl+C.
+
+## Qué hace el bot (v2)
+- **Stickers, fotos del muro y del chat general:** aprueba solas las claramente limpias; lo dudoso queda en Admin > Pendientes.
+- **Fotos y portadas de perfil:** se publican sin esperar. El bot las revisa después: si parecen desnudo claro las quita y avisa en Admin > Alertas; si son dudosas solo avisa.
+- **Limpieza cada 30 min** (nada reportado se borra): fotos/audios de una vez a los 7 días, videos a los 3 días, fotos del chat general cuando salen de los últimos 60 mensajes.
+- La primera vez pon `SOLO_MOSTRAR=si` en `.env` para ver cuánto borraría sin borrar nada. Luego cámbialo a `no`.
+- Necesita la PC prendida. Si no corre, nada se borra (solo se acumula) y los stickers nuevos esperan en Pendientes.

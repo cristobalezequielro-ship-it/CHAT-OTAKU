@@ -159,3 +159,8 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Anuncios SIMULADOS (`lib/anuncios.dart`, `anunciosReales=false`; `ajustes_app.anuncios_reales='no'`). Al conectar AdMob: poner 'si' y validar en servidor (SSV); entonces los RPC de cliente se bloquean.
 - Racha 10,15,20,25,30,40,100 (ciclo de 7); `duplicar_diario()` tras anuncio; anuncio=10 monedas; top semanal `reclamar_premios2()` (300/200/100 monedas, 3 gemas al 1o).
 - Pendiente: probar 10 min antes de desbloquear, avisos in-app 2-3/dia, precios de mascotas/accesorios, intercambios, suscripcion escalonada (fase 2, solo >=18 y Play Billing).
+
+## v34+ bot (bot/revisar.py v2)
+- Limpieza de archivos con la API de Storage (llave de servicio, solo en la PC): una_vez 7 d, videos 3 d (privados y muro), fotos del chat general fuera de los ultimos 60 mensajes. Lo reportado no se borra.
+- Fotos/portadas de perfil sin aprobacion previa; el bot las revisa (>=0.85 quita, >=0.30 avisa en alertas_admin). Falta: lo mismo para fotos de grupo.
+- Miniaturas de avatar `<ruta>_s.jpg` (estilo.dart: rutaMini/subirMini/migrarMiMini).
