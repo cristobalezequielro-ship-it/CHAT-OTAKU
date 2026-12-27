@@ -1,5 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -41,6 +45,31 @@ const stickersApp = [
   'ntp',
   'zzz',
 ];
+
+/// Baja la calidad: máximo 256 px; PNG solo si tiene transparencia
+Uint8List _comprimirSticker(Uint8List datos) {
+  try {
+    final imagen = img.decodeImage(datos);
+    if (imagen == null) return datos;
+    final chica = imagen.width > 256 || imagen.height > 256
+        ? img.copyResize(imagen,
+            width: imagen.width >= imagen.height ? 256 : null,
+            height: imagen.height > imagen.width ? 256 : null)
+        : imagen;
+    var alfa = false;
+    for (final p in chica) {
+      if (p.a < 255) {
+        alfa = true;
+        break;
+      }
+    }
+    return alfa
+        ? Uint8List.fromList(img.encodePng(chica, level: 9))
+        : Uint8List.fromList(img.encodeJpg(chica, quality: 70));
+  } catch (_) {
+    return datos;
+  }
+}
 
 /// 'b:nombre' es de la app; 'c:ruta' es personalizado
 class StickerImagen extends StatelessWidget {
@@ -116,15 +145,17 @@ class _PanelStickersState extends State<PanelStickers> {
     try {
       final imagen = await ImagePicker().pickImage(
           source: ImageSource.gallery,
-          maxWidth: 384,
-          maxHeight: 384,
-          imageQuality: 85);
+          maxWidth: 512,
+          maxHeight: 512,
+          imageQuality: 80);
       if (imagen != null) {
-        final png = imagen.path.toLowerCase().endsWith('.png');
+        final bytes =
+            await compute(_comprimirSticker, await imagen.readAsBytes());
+        final png = bytes.length > 2 && bytes[0] == 0x89;
         final ruta = '${widget.usuario.id}/'
             '${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}';
         final bodega = db.storage.from('stickers');
-        await bodega.uploadBinary(ruta, await imagen.readAsBytes(),
+        await bodega.uploadBinary(ruta, bytes,
             fileOptions: FileOptions(
                 contentType: png ? 'image/png' : 'image/jpeg',
                 cacheControl: '31536000'));
@@ -226,11 +257,6 @@ class _PanelStickersState extends State<PanelStickers> {
                 }
               },
               child: StickerImagen('c:${g['ruta']}', lado: 80),
-            ),
-          for (final s in stickersApp)
-            InkWell(
-              onTap: () => widget.alElegir('b:$s'),
-              child: StickerImagen('b:$s', lado: 80),
             ),
         ],
       ),

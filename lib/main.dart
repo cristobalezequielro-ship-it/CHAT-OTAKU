@@ -179,7 +179,7 @@ class Inicio extends StatelessWidget {
                 const SizedBox(height: 16),
                 Text('Chat Otaku', style: titulo(38)),
                 const SizedBox(height: 6),
-                Text('radio · chat · diario',
+                Text('radio · chat · anime',
                     style: TextStyle(color: gris, letterSpacing: 4)),
                 const SizedBox(height: 16),
                 const SizedBox(width: 260, child: Separador()),

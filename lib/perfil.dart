@@ -240,7 +240,6 @@ class _VerPerfilState extends State<VerPerfil> {
     final fondo = p['fondo'] as String?;
     final animacion = p['animacion'] as String? ?? 'ninguna';
     final tono = (p['color_animacion'] as num?)?.toInt() ?? colorAuto;
-    final comparte = p['comparte_diario'] as bool? ?? false;
     final codigo = p['codigo'] as String?;
     final portadaPerfil = Stack(fit: StackFit.expand, children: [
       AnimatedSwitcher(
@@ -337,8 +336,6 @@ class _VerPerfilState extends State<VerPerfil> {
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: mio
                   ? [
-                      Sello(Icons.auto_stories, 'Diario',
-                          () => abrir<void>(context, Diario(miId: widget.id))),
                       Sello(Icons.draw, 'Editar', editar),
                       Sello(
                           Icons.palette,
@@ -359,14 +356,6 @@ class _VerPerfilState extends State<VerPerfil> {
                                   otro: widget.id,
                                   nombre: nombre,
                                   foto: foto))),
-                      if (comparte)
-                        Sello(
-                            Icons.auto_stories,
-                            'Su diario',
-                            () => abrir<void>(
-                                context,
-                                DiarioAjeno(
-                                    dueno: widget.id, nombre: nombre))),
                       Sello(Icons.flag, 'Reportar', reportar),
                       bloqueado
                           ? Sello(Icons.lock_open, 'Desbloquear',
@@ -797,6 +786,15 @@ class _EditarPerfilState extends State<EditarPerfil> {
     setState(() => subiendo = true);
     final ruta = '${widget.usuario.id}/'
         '$columna${DateTime.now().millisecondsSinceEpoch}.${esJpeg(recorte) ? 'jpg' : 'png'}';
+    String? viejo;
+    try {
+      final f = await db
+          .from('perfiles')
+          .select(columna)
+          .eq('id', widget.usuario.id)
+          .maybeSingle();
+      viejo = f?[columna] as String?;
+    } catch (_) {}
     await db.storage.from('fotos').uploadBinary(ruta, recorte,
         fileOptions: FileOptions(
             contentType: esJpeg(recorte) ? 'image/jpeg' : 'image/png',
@@ -804,6 +802,15 @@ class _EditarPerfilState extends State<EditarPerfil> {
     await db
         .from('perfiles')
         .update({columna: ruta}).eq('id', widget.usuario.id);
+    // La imagen anterior se borra del servidor: no guardamos fotos viejas
+    if (viejo != null &&
+        viejo != ruta &&
+        !viejo.startsWith('http') &&
+        viejo.startsWith('${widget.usuario.id}/')) {
+      try {
+        await db.storage.from('fotos').remove([viejo]);
+      } catch (_) {}
+    }
     return ruta;
   }
 

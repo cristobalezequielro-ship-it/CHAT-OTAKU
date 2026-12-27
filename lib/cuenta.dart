@@ -15,7 +15,7 @@ Future<void> borrarMiCuenta(BuildContext context) async {
     builder: (d) => AlertDialog(
       title: const Text('Borrar mi cuenta'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Se borran para siempre tu perfil, tus mensajes, tu diario, '
+        const Text('Se borran para siempre tu perfil, tus mensajes, '
             'tus fotos, tus monedas y tus mascotas. No se puede deshacer.\n\n'
             'Para confirmar escribe BORRAR:'),
         TextField(controller: campo, textCapitalization: TextCapitalization.characters),
