@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'estilo.dart';
 import 'juego_reflejos.dart';
@@ -500,6 +501,57 @@ class _PantallaMundoState extends State<PantallaMundo> {
       }
     } catch (_) {}
     await cargar();
+    ofertaAnuncio();
+  }
+
+  /// Máximo 2 veces al día: ofrece 1 anuncio para el adorno al que le falta poco
+  Future<void> ofertaAnuncio() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ahora = DateTime.now().toUtc().subtract(const Duration(hours: 6));
+      final dia = '${ahora.year}-${ahora.month}-${ahora.day}';
+      final clave = 'oferta_$dia';
+      final veces = prefs.getInt(clave) ?? 0;
+      if (veces >= 2) return;
+      final r = await db.rpc('adornos_lista') as List;
+      Map<String, dynamic>? mejor;
+      for (final x in r) {
+        final f = Map<String, dynamic>.from(x as Map);
+        if (f['tengo'] == true || f['nivel'] == 'exclusivo' || f['nivel'] == 'basico') continue;
+        if (mejor == null) {
+          mejor = f;
+          continue;
+        }
+        final a = (f['anuncios'] as num) - (f['progreso'] as num);
+        final b = (mejor['anuncios'] as num) - (mejor['progreso'] as num);
+        if (a < b) mejor = f;
+      }
+      if (mejor == null || !mounted) return;
+      await prefs.setInt(clave, veces + 1);
+      final falta = (mejor['anuncios'] as num).toInt() - (mejor['progreso'] as num).toInt();
+      final k = mejor['clave'] as String;
+      final nombre = k.substring(k.indexOf(':') + 1);
+      final quiere = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('¡Ya casi!'),
+          content: Text('Te faltan $falta anuncios para desbloquear «$nombre». ¿Ves 1 ahora?'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: const Text('Luego')),
+            FilledButton(
+                onPressed: () => Navigator.pop(d, true),
+                child: const Text('Ver anuncio')),
+          ],
+        ),
+      );
+      if (quiere == true && mounted && await verAnuncio(context)) {
+        await db.rpc('adorno_anuncio', params: {'c': k});
+        if (mounted) avisar(context, 'Avanzaste un anuncio');
+        await cargar();
+      }
+    } catch (_) {}
   }
 
   Future<void> cargar() async {
@@ -626,7 +678,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
               Mascota(e, lado: 120),
               Text('${_especies[e]?.nombre ?? e} · ${_rareza(_especies[e]?.rareza ?? 'comun')}',
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              if (!nueva) const Text('Te regresamos 40 monedas'),
+              if (!nueva) const Text('Te regresamos 150 monedas'),
             ]),
             actions: [
               TextButton(onPressed: () => Navigator.pop(d), child: const Text('Genial')),
@@ -1272,7 +1324,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
           SeccionAdornos(alCambiar: cargar),
         ]),
         tarjeta([
-          titulito('Huevo sorpresa', 'Cuesta 100 monedas. Se gana jugando, no se compra con dinero.'),
+          titulito('Huevo sorpresa', 'Cuesta 600 monedas. Se gana jugando, no se compra con dinero.'),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(14),
@@ -1294,7 +1346,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
               const SizedBox(height: 8),
               Text(
                   'Común: ${nombresDe('comun')}\nRara: ${nombresDe('rara')}\nÉpica: ${nombresDe('epica')}\n'
-                  'Si te sale una repetida te regresamos 40 monedas.',
+                  'Si te sale una repetida te regresamos 150 monedas.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, fontSize: 12)),
               const SizedBox(height: 10),
@@ -1303,7 +1355,7 @@ class _PantallaMundoState extends State<PantallaMundo> {
                     backgroundColor: Colors.white, foregroundColor: const Color(0xFF7C3AED)),
                 onPressed: ocupado || monedas < 100 ? null : abrirHuevo,
                 icon: const Icon(Icons.egg),
-                label: Text(monedas < 100 ? 'Te faltan monedas' : 'Abrir huevo (100)'),
+                label: Text(monedas < 600 ? 'Te faltan monedas' : 'Abrir huevo (600)'),
               ),
             ]),
           ),
