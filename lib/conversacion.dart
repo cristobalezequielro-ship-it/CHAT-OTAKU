@@ -17,6 +17,7 @@ import 'diario.dart';
 import 'estilo.dart';
 import 'main.dart';
 import 'extras.dart';
+import 'intercambio.dart';
 import 'musica.dart';
 import 'notas.dart';
 import 'perfil.dart';
@@ -875,6 +876,7 @@ class _ConversacionState extends State<Conversacion>
     final cita = respondiendo;
     return Column(children: [
       if (privado) BarraSolicitud(otro: widget.otro!),
+      if (privado) BarraIntercambio(otro: widget.otro!),
       Expanded(child: lista()),
       if (cita != null)
         ListTile(

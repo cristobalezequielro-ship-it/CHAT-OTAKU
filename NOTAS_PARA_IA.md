@@ -164,3 +164,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 - Limpieza de archivos con la API de Storage (llave de servicio, solo en la PC): una_vez 7 d, videos 3 d (privados y muro), fotos del chat general fuera de los ultimos 60 mensajes. Lo reportado no se borra.
 - Fotos/portadas de perfil sin aprobacion previa; el bot las revisa (>=0.85 quita, >=0.30 avisa en alertas_admin). Falta: lo mismo para fotos de grupo.
 - Miniaturas de avatar `<ruta>_s.jpg` (estilo.dart: rutaMini/subirMini/migrarMiMini).
+
+## v35 (parte13.sql) intercambios
+- Tablas intercambios/intercambio_items; RPC intercambio_abrir/abierto/estado/mis_cosas/poner/quitar/aceptar/cancelar. Reglas: estrella mutua, mismo grupo de edad, cuentas >3 dias, 5 s desde el ultimo cambio (se reinicia al cambiar), 6 cosas por lado, 5000 monedas max, 10 intercambios/dia, caduca a los 30 min. No se intercambian gemas ni exclusivos ni basicos. UI: lib/intercambio.dart (BarraIntercambio en chat privado).
