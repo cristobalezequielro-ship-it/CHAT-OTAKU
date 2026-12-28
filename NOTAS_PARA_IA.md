@@ -167,3 +167,6 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v35 (parte13.sql) intercambios
 - Tablas intercambios/intercambio_items; RPC intercambio_abrir/abierto/estado/mis_cosas/poner/quitar/aceptar/cancelar. Reglas: estrella mutua, mismo grupo de edad, cuentas >3 dias, 5 s desde el ultimo cambio (se reinicia al cambiar), 6 cosas por lado, 5000 monedas max, 10 intercambios/dia, caduca a los 30 min. No se intercambian gemas ni exclusivos ni basicos. UI: lib/intercambio.dart (BarraIntercambio en chat privado).
+
+## v36 (parte14.sql)
+- Estilos de perfil (tema_perfil) en adorno_catalogo con tipo 'tema' (clave 'tema:<id>'); trigger revisar_adorno ampliado. perfil.dart muestra candado en animaciones, marcos y estilos no desbloqueados. Si se regala un tema puesto (ic_ejecutar) vuelve a null.

@@ -243,6 +243,7 @@ begin
       insert into public.adorno_dueno (usuario, clave) values (recibe, f.clave);
       update public.perfiles set animacion = 'ninguna' where id = quien and 'anim:' || animacion = f.clave;
       update public.perfiles set marco = 'ninguno' where id = quien and 'marco:' || marco = f.clave;
+      update public.perfiles set tema_perfil = null where id = quien and 'tema:' || tema_perfil = f.clave;
     end if;
   end loop;
   update public.intercambios set estado = 'aceptado', cambiado_en = now() where id = i;

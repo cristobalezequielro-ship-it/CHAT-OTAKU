@@ -605,6 +605,34 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String genero = 'Prefiero no decir';
   String? pais;
   String? temaPerfil;
+  Set<String>? mios; // adornos desbloqueados (null = todavía no se sabe)
+
+  Set<String> catalogo = {};
+
+  // Lo que no está en el catálogo (ninguna, ninguno...) siempre se puede usar
+  bool tengo(String clave) =>
+      mios == null || !catalogo.contains(clave) || mios!.contains(clave);
+
+  Future<void> cargarMios() async {
+    try {
+      final r = await db.rpc('adornos_lista') as List;
+      final ok = <String>{};
+      final todo = <String>{};
+      for (final x in r) {
+        todo.add(x['clave'] as String);
+        if (x['tengo'] == true) ok.add(x['clave'] as String);
+      }
+      if (mounted) {
+        setState(() {
+          catalogo = todo;
+          mios = ok;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void bloqueado() => avisar(context,
+      'Todavía no lo tienes. Desbloquéalo en Mundo > Tienda > Adornos');
   String? rutaFoto;
   DateTime? nacimiento;
   Color color = const Color(0xFFDCD9D4);
@@ -642,6 +670,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
       fallo = false;
     });
     try {
+      cargarMios();
       final fila = await db
           .from('perfiles')
           .select()
@@ -971,9 +1000,12 @@ class _EditarPerfilState extends State<EditarPerfil> {
       Wrap(spacing: 8, children: [
         for (final a in animaciones.entries)
           ChoiceChip(
+            avatar: tengo('anim:${a.key}') ? null : const Icon(Icons.lock, size: 14),
             label: Text(a.value),
             selected: animacion == a.key,
-            onSelected: (_) => setState(() => animacion = a.key),
+            onSelected: (_) => tengo('anim:${a.key}')
+                ? setState(() => animacion = a.key)
+                : bloqueado(),
           ),
       ]),
       const SizedBox(height: 8),
@@ -1010,7 +1042,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
       Wrap(alignment: WrapAlignment.center, children: [
         for (final m in marcos)
           GestureDetector(
-            onTap: () => setState(() => marco = m),
+            onTap: () => tengo('marco:$m') ? setState(() => marco = m) : bloqueado(),
             child: Container(
               width: 100,
               padding: const EdgeInsets.all(6),
@@ -1042,9 +1074,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
         ),
         for (final t in temas)
           ChoiceChip(
+            avatar: tengo('tema:${t.id}') ? null : const Icon(Icons.lock, size: 14),
             label: Text(t.nombre),
             selected: temaPerfil == t.id,
-            onSelected: (_) => cambiarEstiloPerfil(t.id),
+            onSelected: (_) =>
+                tengo('tema:${t.id}') ? cambiarEstiloPerfil(t.id) : bloqueado(),
           ),
       ]),
       const SizedBox(height: 16),

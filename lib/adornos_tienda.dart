@@ -56,6 +56,7 @@ class _SeccionAdornosState extends State<SeccionAdornos> {
     final tipo = clave.substring(0, i);
     final k = clave.substring(i + 1);
     if (tipo == 'anim') return animaciones[k] ?? k;
+    if (tipo == 'tema') return 'Estilo ${temaPorId(k).nombre}';
     return k[0].toUpperCase() + k.substring(1);
   }
 
@@ -204,9 +205,12 @@ class _SeccionAdornosState extends State<SeccionAdornos> {
       Text(
           'Los básicos son gratis. Los demás se desbloquean con anuncios o monedas (el progreso se guarda). Los exclusivos solo con gemas.',
           style: TextStyle(color: gris, fontSize: 12)),
-      for (final tipo in ['anim', 'marco']) ...[
+      for (final tipo in ['anim', 'marco', 'tema']) ...[
         const SizedBox(height: 12),
-        Text(tipo == 'anim' ? 'Animaciones de perfil' : 'Marcos de foto',
+        Text(
+            tipo == 'anim'
+                ? 'Animaciones de perfil'
+                : (tipo == 'marco' ? 'Marcos de foto' : 'Estilos de perfil'),
             style: titulo(16)),
         for (final f in l.where((x) => x['tipo'] == tipo && x['nivel'] != 'basico'))
           fila(f),
