@@ -64,11 +64,19 @@ class _VerPerfilState extends State<VerPerfil> {
   void initState() {
     super.initState();
     widget.refrescar?.addListener(cargar);
+    temaActual.addListener(repintar);
     cargar();
+  }
+
+  // Cuando cambia el estilo (el del perfil que abriste), la pantalla se vuelve a dibujar
+  // con los colores nuevos. Antes solo pasaba al dar estrella o recargar.
+  void repintar() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    temaActual.removeListener(repintar);
     widget.refrescar?.removeListener(cargar);
     if (widget.id != widget.usuario.id) quitarTemaTemporal('perfil:${widget.id}');
     disparo.dispose();
