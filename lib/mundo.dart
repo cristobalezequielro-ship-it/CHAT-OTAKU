@@ -529,8 +529,34 @@ class _PantallaMundoState extends State<PantallaMundo> {
       }
     } catch (_) {}
     await regaloBeta();
+    await avisoTop();
     await cargar();
     ofertaAnuncio();
+  }
+
+  /// Una vez por semana avisa que el top de los juegos gana premios
+  Future<void> avisoTop() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ahora = DateTime.now().toUtc().subtract(const Duration(hours: 6));
+      final lunes = ahora.subtract(Duration(days: ahora.weekday - 1));
+      final clave = 'aviso_top_${lunes.year}-${lunes.month}-${lunes.day}';
+      if (prefs.getBool(clave) == true || !mounted) return;
+      await prefs.setBool(clave, true);
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('🏆 Premios semanales'),
+          content: const Text(
+              'Los 3 mejores de los minijuegos ganan cada lunes:\n\n'
+              '🥇 300 monedas + 3 gemas\n🥈 200 monedas\n🥉 100 monedas\n\n'
+              'Se ve en la sección Juegos, en «Top de la semana».'),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(d), child: const Text('¡A jugar!'))
+          ],
+        ),
+      );
+    } catch (_) {}
   }
 
   /// Regalo de la beta: elegir dragón negro o ángel blanco
@@ -1070,8 +1096,20 @@ class _PantallaMundoState extends State<PantallaMundo> {
           const SizedBox(width: 6),
           Text('Top de la semana', style: titulo(18)),
         ]),
-        Text('Se reinicia el lunes. Los 3 primeros ganan monedas.',
-            style: TextStyle(color: gris, fontSize: 12)),
+        Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+              color: const Color(0xFFFFC53D).withOpacity(0.18),
+              borderRadius: BorderRadius.circular(12)),
+          child: const Text(
+              '🏆 Premios cada lunes\n'
+              '🥇 1.º: 300 monedas + 3 gemas\n'
+              '🥈 2.º: 200 monedas\n'
+              '🥉 3.º: 100 monedas\n'
+              'El top se reinicia el lunes. ¡Juega y gana!',
+              style: TextStyle(fontSize: 13)),
+        ),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
           for (final j in _juegos.entries)
