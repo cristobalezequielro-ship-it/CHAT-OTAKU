@@ -162,6 +162,68 @@ class _PestanaUsuariosState extends State<PestanaUsuarios>
     }
   }
 
+  Future<void> regalar() async {
+    final f = ficha!;
+    String tipo = 'monedas';
+    final clave = TextEditingController();
+    final cant = TextEditingController(text: '100');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setS) => AlertDialog(
+          title: Text('Regalar a ${f['nombre']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButton<String>(
+              value: tipo,
+              isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: 'monedas', child: Text('Monedas')),
+                DropdownMenuItem(value: 'gemas', child: Text('Gemas')),
+                DropdownMenuItem(value: 'pase', child: Text('Pase de beta (mascota a elegir)')),
+                DropdownMenuItem(value: 'mascota', child: Text('Mascota (escribe la clave)')),
+                DropdownMenuItem(value: 'accesorio', child: Text('Accesorio (clave)')),
+                DropdownMenuItem(value: 'adorno', child: Text('Adorno (clave, ej. anim:vidrio)')),
+              ],
+              onChanged: (v) => setS(() => tipo = v!),
+            ),
+            if (['mascota', 'accesorio', 'adorno'].contains(tipo))
+              TextField(
+                  controller: clave,
+                  decoration: const InputDecoration(labelText: 'Clave exacta')),
+            if (['monedas', 'gemas', 'pase'].contains(tipo))
+              TextField(
+                  controller: cant,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                      labelText: tipo == 'pase' ? 'Cuántos pases (1 a 5)' : 'Cantidad')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Regalar')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final n = int.tryParse(cant.text.trim()) ?? 1;
+      if (tipo == 'pase') {
+        await db.rpc('mega_regalar_pase', params: {'c': f['codigo'], 'n': n});
+      } else {
+        await db.rpc('mega_regalar', params: {
+          'c': f['codigo'],
+          't': tipo,
+          'k': clave.text.trim().isEmpty ? null : clave.text.trim(),
+          'n': n
+        });
+      }
+      if (mounted) avisar(context, 'Regalo enviado');
+      await buscar();
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
   Widget dato(String t, Object? v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
@@ -226,6 +288,8 @@ class _PestanaUsuariosState extends State<PestanaUsuarios>
                     backgroundColor: Colors.redAccent),
                 onPressed: banear,
                 child: const Text('Banear para siempre')),
+          if (widget.mega)
+            FilledButton(onPressed: regalar, child: const Text('Regalar')),
           if (widget.mega)
             OutlinedButton(
                 onPressed: () => abrir<void>(

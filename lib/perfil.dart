@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'adornos.dart';
+import 'anuncios.dart';
 import 'admin.dart';
 import 'apoyo.dart';
 import 'archivos.dart';
@@ -639,8 +640,131 @@ class _EditarPerfilState extends State<EditarPerfil> {
     } catch (_) {}
   }
 
-  void bloqueado() => avisar(context,
-      'Todavía no lo tienes. Desbloquéalo en Mundo > Tienda > Adornos');
+  String origAnim = 'ninguna', origMarco = 'ninguno';
+  String? origTema;
+
+  /// Vista previa de algo bloqueado + opción de desbloquearlo aquí mismo
+  Future<void> bloqueado(String clave, String nombreBonito, VoidCallback aplicar) async {
+    aplicar();
+    Map<String, dynamic>? info;
+    var monedas = 0, gemas = 0;
+    var pedido = false;
+    var ocupado = false;
+    String? msg;
+    Future<void> leer(StateSetter setS) async {
+      try {
+        final r = await db.rpc('adornos_lista') as List;
+        for (final x in r) {
+          if (x['clave'] == clave) info = Map<String, dynamic>.from(x as Map);
+        }
+        final p = await db
+            .from('perfiles')
+            .select('monedas, gemas')
+            .eq('id', widget.usuario.id)
+            .maybeSingle();
+        monedas = (p?['monedas'] as num?)?.toInt() ?? 0;
+        gemas = (p?['gemas'] as num?)?.toInt() ?? 0;
+      } catch (_) {}
+      if (mounted) setS(() {});
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (d) => StatefulBuilder(builder: (d, setS) {
+        if (!pedido) {
+          pedido = true;
+          leer(setS);
+        }
+        final f = info;
+        final niv = f?['nivel'] as String? ?? '';
+        final gem = niv == 'exclusivo';
+        final precio = ((gem ? f?['gemas'] : f?['monedas']) as num?)?.toInt() ?? 0;
+        final necesita = (f?['anuncios'] as num?)?.toInt() ?? 0;
+        final prog = (f?['progreso'] as num?)?.toInt() ?? 0;
+        final suyo = f?['tengo'] == true;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(nombreBonito, style: titulo(20)),
+            const SizedBox(height: 4),
+            Text(
+                suyo
+                    ? '¡Ya es tuyo! Dale Guardar para ponértelo.'
+                    : 'Vista previa: lo estás viendo en tu perfil. Solo se guarda si lo desbloqueas.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: gris)),
+            const SizedBox(height: 10),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.monetization_on, size: 18, color: Colors.amber),
+              Text(' $monedas   '),
+              const Icon(Icons.diamond, size: 18, color: Colors.lightBlue),
+              Text(' $gemas'),
+            ]),
+            const SizedBox(height: 12),
+            if (f == null)
+              const Text('Cargando...')
+            else if (!suyo) ...[
+              if (!gem && necesita > 0) ...[
+                LinearProgressIndicator(value: (prog / necesita).clamp(0, 1).toDouble()),
+                const SizedBox(height: 4),
+                Text('Anuncios: $prog de $necesita'),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Ver anuncio'),
+                  onPressed: ocupado
+                      ? null
+                      : () async {
+                          setS(() => ocupado = true);
+                          try {
+                            if (await verAnuncio(context)) {
+                              await db.rpc('adorno_anuncio', params: {'c': clave});
+                              msg = 'Avanzaste 1 anuncio';
+                            }
+                          } catch (e) {
+                            msg = textoError(e);
+                          }
+                          ocupado = false;
+                          await leer(setS);
+                          await cargarMios();
+                        },
+                ),
+              ],
+              const SizedBox(height: 6),
+              FilledButton.icon(
+                icon: Icon(gem ? Icons.diamond : Icons.monetization_on),
+                label: Text('Comprar por $precio ${gem ? 'gemas' : 'monedas'}'),
+                onPressed: ocupado || (gem ? gemas : monedas) < precio
+                    ? null
+                    : () async {
+                        setS(() => ocupado = true);
+                        try {
+                          await db.rpc('adorno_comprar', params: {'c': clave});
+                          msg = '¡Desbloqueado!';
+                        } catch (e) {
+                          msg = textoError(e);
+                        }
+                        ocupado = false;
+                        await leer(setS);
+                        await cargarMios();
+                      },
+              ),
+              if ((gem ? gemas : monedas) < precio)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                      'Te faltan ${precio - (gem ? gemas : monedas)} ${gem ? 'gemas' : 'monedas'}',
+                      style: TextStyle(color: gris)),
+                ),
+            ],
+            if (msg != null)
+              Padding(padding: const EdgeInsets.only(top: 8), child: Text(msg!)),
+          ]),
+        );
+      }),
+    );
+  }
   String? rutaFoto;
   DateTime? nacimiento;
   Color color = const Color(0xFFDCD9D4);
@@ -694,12 +818,15 @@ class _EditarPerfilState extends State<EditarPerfil> {
         genero = fila['genero'] as String? ?? genero;
         pais = fila['pais'] as String?;
         temaPerfil = fila['tema_perfil'] as String?;
+        origTema = temaPerfil;
         if (temaPerfil != null) temaTemporal('editar', temaPorId(temaPerfil));
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
+        origMarco = marco;
         privados = fila['privados'] as bool? ?? true;
         fondo = fila['fondo'] as String?;
         animacion = fila['animacion'] as String? ?? 'ninguna';
+        origAnim = animacion;
         tono = (fila['color_animacion'] as num?)?.toInt() ?? colorAuto;
         comentarios = fila['comentarios'] as bool? ?? true;
         recibos = fila['recibos'] as bool? ?? true;
@@ -776,10 +903,11 @@ class _EditarPerfilState extends State<EditarPerfil> {
         'descripcion': descripcion.text.trim(),
         'genero': genero,
         'pais': pais,
-        'tema_perfil': temaPerfil,
-        'marco': marco,
+        // lo que solo estás probando (sin desbloquear) no se guarda
+        'tema_perfil': temaPerfil == null || tengo('tema:$temaPerfil') ? temaPerfil : origTema,
+        'marco': tengo('marco:$marco') ? marco : origMarco,
         'privados': privados,
-        'animacion': animacion,
+        'animacion': tengo('anim:$animacion') ? animacion : origAnim,
         'color_animacion': tono,
         'comentarios': comentarios,
         'recibos': recibos,
@@ -1013,7 +1141,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
             selected: animacion == a.key,
             onSelected: (_) => tengo('anim:${a.key}')
                 ? setState(() => animacion = a.key)
-                : bloqueado(),
+                : bloqueado('anim:${a.key}', a.value, () => setState(() => animacion = a.key)),
           ),
       ]),
       const SizedBox(height: 8),
@@ -1050,7 +1178,9 @@ class _EditarPerfilState extends State<EditarPerfil> {
       Wrap(alignment: WrapAlignment.center, children: [
         for (final m in marcos)
           GestureDetector(
-            onTap: () => tengo('marco:$m') ? setState(() => marco = m) : bloqueado(),
+            onTap: () => tengo('marco:$m')
+                ? setState(() => marco = m)
+                : bloqueado('marco:$m', 'Marco $m', () => setState(() => marco = m)),
             child: Container(
               width: 100,
               padding: const EdgeInsets.all(6),
@@ -1086,7 +1216,9 @@ class _EditarPerfilState extends State<EditarPerfil> {
             label: Text(t.nombre),
             selected: temaPerfil == t.id,
             onSelected: (_) =>
-                tengo('tema:${t.id}') ? cambiarEstiloPerfil(t.id) : bloqueado(),
+                tengo('tema:${t.id}')
+                    ? cambiarEstiloPerfil(t.id)
+                    : bloqueado('tema:${t.id}', t.nombre, () => cambiarEstiloPerfil(t.id)),
           ),
       ]),
       const SizedBox(height: 16),

@@ -170,3 +170,8 @@ Lista de estrellas (toca tu estrella: te dieron / les diste, lib/gente.dart), pa
 
 ## v36 (parte14.sql)
 - Estilos de perfil (tema_perfil) en adorno_catalogo con tipo 'tema' (clave 'tema:<id>'); trigger revisar_adorno ampliado. perfil.dart muestra candado en animaciones, marcos y estilos no desbloqueados. Si se regala un tema puesto (ic_ejecutar) vuelve a null.
+
+## v37 (0.1.80) regalo de beta, pases, regalos mega, vista previa de bloqueados
+- `sql/parte15.sql`: mascotas exclusivas `dragonnegro` y `angel`; `ajustes_app.beta_hasta` (2027-02-28); tabla `pases`; RPC `pase_beta_disponible`, `reclamar_pase_beta(e)`, `mega_regalar_pase(c,n)`, `mega_regalar(c,t,k,n)` (solo mega, c = codigo de 8 digitos, registra en admin_registro).
+- `lib/mundo.dart`: especies nuevas + dialogo `regaloBeta()` al abrir Mundo. `lib/admin_usuarios.dart`: boton "Regalar" en la ficha (mega).
+- `lib/perfil.dart`: tocar algo con candado abre `bloqueado(clave,...)`: vista previa aplicada localmente + hoja con saldo, barra de anuncios, comprar. `guardar()` ignora lo no desbloqueado (usa orig*).

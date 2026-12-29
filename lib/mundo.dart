@@ -35,6 +35,8 @@ const _especies = {
   'unicornio': _Especie('Unicornio', 'epica', Color(0xFFFFEAF6)),
   'lobo': _Especie('Lobo', 'epica', Color(0xFF8E99A8)),
   'kitsune': _Especie('Kitsune', 'epica', Color(0xFF7FD8FF)),
+  'dragonnegro': _Especie('Dragón negro', 'epica', Color(0xFF2A2A33)),
+  'angel': _Especie('Ángel blanco', 'epica', Color(0xFFFFFFFF)),
 };
 
 const _juegos = {
@@ -167,7 +169,33 @@ class _PintorMascota extends CustomPainter {
               cuerpo);
         }
         break;
+      case 'angel':
+        for (final lado in [-1, 1]) {
+          final ala = Path()
+            ..moveTo(centro.dx + lado * r * 0.7, centro.dy - r * 0.2)
+            ..quadraticBezierTo(centro.dx + lado * r * 1.8, centro.dy - r * 1.3,
+                centro.dx + lado * r * 1.7, centro.dy + r * 0.3)
+            ..quadraticBezierTo(centro.dx + lado * r * 1.2, centro.dy + r * 0.1,
+                centro.dx + lado * r * 0.8, centro.dy + r * 0.5)
+            ..close();
+          c.drawPath(ala, Paint()..color = const Color(0xFFEAF4FF));
+          c.drawPath(
+              ala,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = l * 0.012
+                ..color = const Color(0xFFB9D3EE));
+        }
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(centro.dx, centro.dy - r * 1.2), width: r * 1.1, height: r * 0.3),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = l * 0.03
+              ..color = const Color(0xFFFFD84D));
+        break;
       case 'dragon':
+      case 'dragonnegro':
         for (final lado in [-1, 1]) {
           c.drawOval(
               Rect.fromCenter(
@@ -500,8 +528,70 @@ class _PantallaMundoState extends State<PantallaMundo> {
         }
       }
     } catch (_) {}
+    await regaloBeta();
     await cargar();
     ofertaAnuncio();
+  }
+
+  /// Regalo de la beta: elegir dragón negro o ángel blanco
+  Future<void> regaloBeta() async {
+    try {
+      if (await db.rpc('pase_beta_disponible') != true || !mounted) return;
+      String? sel = await showDialog<String>(
+        context: context,
+        barrierDismissible: true,
+        builder: (d) => AlertDialog(
+          title: const Text('¡Regalo de la beta!'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Por estar desde el inicio te regalamos una mascota exclusiva. Elige una:',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 14),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              for (final e in ['dragonnegro', 'angel'])
+                InkWell(
+                  onTap: () => Navigator.pop(d, e),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Column(children: [
+                      Container(
+                        decoration: BoxDecoration(
+                            color: e == 'angel' ? const Color(0xFF8FB7E8) : const Color(0xFFB9B0C9),
+                            borderRadius: BorderRadius.circular(16)),
+                        child: Mascota(e, lado: 90),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(_especies[e]!.nombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ]),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 8),
+            const Text('Toca la que quieras. Solo puedes elegir una.',
+                style: TextStyle(fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Luego'))
+          ],
+        ),
+      );
+      if (sel == null || !mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('¿Quedarte con ${_especies[sel]!.nombre}?'),
+          content: const Text('No se puede cambiar después.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Volver')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Sí')),
+          ],
+        ),
+      );
+      if (ok != true) return regaloBeta();
+      await db.rpc('reclamar_pase_beta', params: {'e': sel});
+      if (mounted) avisar(context, '¡Es tuyo! Revisa tus mascotas.');
+    } catch (e) {
+      if (mounted) avisar(context, 'No se pudo reclamar: $e');
+    }
   }
 
   /// Máximo 2 veces al día: ofrece 1 anuncio para el adorno al que le falta poco
