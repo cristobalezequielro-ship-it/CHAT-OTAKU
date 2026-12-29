@@ -677,12 +677,13 @@ class _EditarPerfilState extends State<EditarPerfil> {
           leer(setS);
         }
         final f = info;
-        final niv = f?['nivel'] as String? ?? '';
+        final niv = (f == null ? null : f['nivel'] as String?) ?? '';
         final gem = niv == 'exclusivo';
-        final precio = ((gem ? f?['gemas'] : f?['monedas']) as num?)?.toInt() ?? 0;
-        final necesita = (f?['anuncios'] as num?)?.toInt() ?? 0;
-        final prog = (f?['progreso'] as num?)?.toInt() ?? 0;
-        final suyo = f?['tengo'] == true;
+        final num? precioN = gem ? (f == null ? null : f['gemas'] as num?) : (f == null ? null : f['monedas'] as num?);
+        final precio = precioN?.toInt() ?? 0;
+        final necesita = (f == null ? null : f['anuncios'] as num?)?.toInt() ?? 0;
+        final prog = (f == null ? null : f['progreso'] as num?)?.toInt() ?? 0;
+        final suyo = f != null && f['tengo'] == true;
         return Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
