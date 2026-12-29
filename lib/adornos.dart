@@ -715,10 +715,17 @@ class _PintorRafaga extends CustomPainter {
       final caida = 90 * u * u;
       final pos = centro + Offset(cos(ch.angulo) * dist, sin(ch.angulo) * dist + caida);
       final op = (1 - u * u).clamp(0.0, 1.0);
-      canvas.saveLayer(null, Paint()..color = Colors.white.withOpacity(op));
+      // Capa chiquita (no de toda la pantalla): evita el tirón y que el fondo cambie de color
+      canvas.save();
       canvas.translate(pos.dx, pos.dy);
       canvas.rotate(ch.giro * u);
+      final caja = Rect.fromCenter(
+          center: Offset.zero,
+          width: ch.pintor.width + 8,
+          height: ch.pintor.height + 8);
+      canvas.saveLayer(caja, Paint()..color = Colors.white.withOpacity(op));
       ch.pintor.paint(canvas, Offset(-ch.pintor.width / 2, -ch.pintor.height / 2));
+      canvas.restore();
       canvas.restore();
     }
   }
