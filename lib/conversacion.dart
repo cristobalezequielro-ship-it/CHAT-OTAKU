@@ -32,6 +32,9 @@ const motivos = [
 ];
 
 /// Mensajes del chat general (otro == null) o de un chat privado
+/// Sube de número cuando se toca el botón de reiniciar el chat general
+final reiniciarChat = ValueNotifier<int>(0);
+
 class Conversacion extends StatefulWidget {
   const Conversacion({super.key, required this.usuario, this.otro, this.grupo});
   final User usuario;
@@ -43,7 +46,10 @@ class Conversacion extends StatefulWidget {
 }
 
 class _ConversacionState extends State<Conversacion>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+  DateTime? pausadoEn;
+  bool reconectando = false;
+
   final texto = TextEditingController();
   final foco = FocusNode();
   final bloqueados = <String>{};
@@ -76,6 +82,8 @@ class _ConversacionState extends State<Conversacion>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (!privado && !esGrupo) reiniciarChat.addListener(reconectar);
     conectar();
     cargarDesde();
     cambiosBloqueo.addListener(recargar);
@@ -128,7 +136,29 @@ class _ConversacionState extends State<Conversacion>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado == AppLifecycleState.paused) pausadoEn = DateTime.now();
+    if (estado == AppLifecycleState.resumed) {
+      final t = pausadoEn;
+      pausadoEn = null;
+      // Si estuviste fuera un rato, la conexión en vivo pudo caerse: se vuelve a abrir
+      if (t != null && DateTime.now().difference(t).inSeconds > 15) reconectar();
+    }
+  }
+
+  /// Vuelve a abrir la conexión en vivo y recarga los mensajes
+  Future<void> reconectar() async {
+    if (!mounted || reconectando) return;
+    setState(() => reconectando = true);
+    await recargar();
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (mounted) setState(() => reconectando = false);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    reiniciarChat.removeListener(reconectar);
     cambiosBloqueo.removeListener(recargar);
     limite?.cancel();
     relojAct?.cancel();
@@ -875,6 +905,24 @@ class _ConversacionState extends State<Conversacion>
     super.build(context);
     final cita = respondiendo;
     return Column(children: [
+      AnimatedSize(
+        duration: const Duration(milliseconds: 250),
+        child: reconectando
+            ? Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                color: morado.withOpacity(0.15),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: morado)),
+                  const SizedBox(width: 10),
+                  Text('Reconectando el chat...', style: TextStyle(color: gris, fontSize: 12)),
+                ]),
+              )
+            : const SizedBox(width: double.infinity),
+      ),
       if (privado) BarraSolicitud(otro: widget.otro!),
       if (privado) BarraIntercambio(otro: widget.otro!),
       Expanded(child: lista()),

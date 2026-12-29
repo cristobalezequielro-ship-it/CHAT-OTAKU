@@ -409,3 +409,33 @@ class _ReproducirUnaVezState extends State<_ReproducirUnaVez> {
     );
   }
 }
+
+/// Botón para volver a abrir la conexión del chat general (gira al tocarlo)
+class BotonReiniciarChat extends StatefulWidget {
+  const BotonReiniciarChat({super.key, required this.alTocar});
+  final VoidCallback alTocar;
+
+  @override
+  State<BotonReiniciarChat> createState() => _BotonReiniciarChatState();
+}
+
+class _BotonReiniciarChatState extends State<BotonReiniciarChat> {
+  double vueltas = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Reiniciar el chat',
+      onPressed: () {
+        setState(() => vueltas += 1);
+        widget.alTocar();
+      },
+      icon: AnimatedRotation(
+        turns: vueltas,
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeInOutCubic,
+        child: const Icon(Icons.sync),
+      ),
+    );
+  }
+}

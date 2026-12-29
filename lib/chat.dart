@@ -11,6 +11,7 @@ import 'cuenta.dart';
 import 'actualizar.dart';
 import 'sugerencias.dart';
 import 'encuesta.dart';
+import 'extras.dart';
 import 'estado.dart';
 import 'gente.dart';
 import 'estilo.dart';
@@ -322,6 +323,8 @@ class _ChatState extends State<Chat> {
         pagina == 0 ? 'Chat general' : (pagina == 1 ? 'Privados' : 'Juegos'),
         logo: const LogoTribal(lado: 40),
         acciones: [
+          if (pagina == 0)
+            BotonReiniciarChat(alTocar: () => reiniciarChat.value++),
           IconButton(
             tooltip: 'Quién está conectado',
             onPressed: () =>
