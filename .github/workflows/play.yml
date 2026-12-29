@@ -44,9 +44,14 @@ jobs:
         run: |
           export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firma/llave.jks.enc -out "$RUNNER_TEMP/llave.jks" -pass env:CLAVE_ALMACEN
+          echo "== Datos publicos de la llave (Google exige RSA de 2048 bits o mas) =="
+          keytool -list -v -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -alias chatotaku | grep -E "Alias name|Key Algorithm|Signature algorithm|Key size|Public Key Algorithm|Valid from|SHA256:" || true
+          keytool -list -v -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -alias chatotaku | grep -qE "RSA.*(2048|3072|4096)|(2048|3072|4096)-bit RSA" || { echo "La llave NO es RSA de 2048 bits o mas"; exit 1; }
           zip -q -d build/app/outputs/bundle/release/app-release.aab "META-INF/*" || true
           jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -keypass:env CLAVE_ALMACEN build/app/outputs/bundle/release/app-release.aab chatotaku
           jarsigner -verify -verbose -certs build/app/outputs/bundle/release/app-release.aab | grep -E 'jar verified|Signed by|CN=' | sort -u | head -5
+          echo "== Archivos de firma dentro del AAB (debe haber solo uno .SF y uno .RSA) =="
+          unzip -l build/app/outputs/bundle/release/app-release.aab | grep META-INF || true
           rm -f "$RUNNER_TEMP/llave.jks"
       - uses: actions/upload-artifact@v4
         with:
