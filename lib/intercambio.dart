@@ -54,7 +54,9 @@ class _BarraIntercambioState extends State<BarraIntercambio> {
   void initState() {
     super.initState();
     revisar();
-    reloj = Timer.periodic(const Duration(seconds: 15), (_) => revisar());
+    reloj = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (appActiva()) revisar();
+    });
   }
 
   @override

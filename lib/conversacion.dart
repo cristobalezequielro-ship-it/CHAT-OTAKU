@@ -92,7 +92,9 @@ class _ConversacionState extends State<Conversacion>
       if (foco.hasFocus && mounted) setState(() => conStickers = false);
     });
     if (!privado && !esGrupo) {
-      relojAct = Timer.periodic(const Duration(seconds: 40), (_) => cargarActividades());
+      relojAct = Timer.periodic(const Duration(seconds: 40), (_) {
+        if (appActiva()) cargarActividades();
+      });
       Future<void>.delayed(const Duration(seconds: 3), cargarActividades);
     }
   }

@@ -53,7 +53,9 @@ class _MarcoAnimadoState extends State<MarcoAnimado>
   @override
   Widget build(BuildContext context) {
     final lado = widget.radio * 2.9;
-    if (modoLigero.value) {
+    // En listas (avatares de 16 px del chat general) el marco se queda quieto: así el chat y los
+    // privados van fluidos aunque haya muchas personas con marco.
+    if (modoLigero.value || widget.radio <= 18) {
       control
         ..stop()
         ..value = 0.25;

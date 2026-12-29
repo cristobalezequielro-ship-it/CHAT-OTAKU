@@ -60,7 +60,9 @@ class _CargadaState extends State<_Cargada>
     super.initState();
     cargar();
     if (widget.refrescar) {
-      reloj = Timer.periodic(const Duration(seconds: 30), (_) => cargar());
+      reloj = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (appActiva()) cargar();
+      });
     }
   }
 

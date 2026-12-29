@@ -453,7 +453,7 @@ class _PintorFondo extends CustomPainter {
               ..strokeWidth = 46
               ..strokeCap = StrokeCap.round
               ..color = (k.isEven ? claro : fuerte).withAlpha(75)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22));
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12));
       }
     } else if (tipo == 'cromo') {
       for (var k = 0; k < 4; k++) {
@@ -482,13 +482,16 @@ class _PintorFondo extends CustomPainter {
         final tono = HSVColor.fromAHSV(
                 1, (t * 360 + k * 85) % 360, tornasol ? 0.5 : 0.6, 1)
             .toColor();
+        // Mancha suave con degradado radial (mucho más barata que un difuminado grande)
+        final rad = min(w, h) * 0.42;
+        final base = (propio != null && !tornasol ? propio : tono);
         canvas.drawCircle(
             centro,
-            min(w, h) * 0.28,
+            rad,
             Paint()
-              ..color = (propio != null && !tornasol ? propio : tono)
-                  .withAlpha(80)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 46));
+              ..shader = RadialGradient(
+                      colors: [base.withAlpha(95), base.withAlpha(0)])
+                  .createShader(Rect.fromCircle(center: centro, radius: rad)));
       }
     } else if (tipo == 'vidrio') {
       final azar = Random(23);

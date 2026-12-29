@@ -152,7 +152,9 @@ class _EstadoVivoState extends State<EstadoVivo> {
   void initState() {
     super.initState();
     cargar();
-    reloj = Timer.periodic(const Duration(seconds: 60), (_) => cargar());
+    reloj = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (appActiva()) cargar();
+    });
   }
 
   @override

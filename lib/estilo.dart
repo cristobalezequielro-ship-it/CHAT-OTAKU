@@ -111,6 +111,13 @@ const temas = [
 /// Modo ligero: sin animaciones, para que todo sea más fluido y gaste menos batería
 final modoLigero = ValueNotifier<bool>(false);
 
+/// Falso cuando la app está en segundo plano: los relojes que consultan la
+/// base de datos se saltan ese turno (menos batería y menos datos)
+bool appActiva() {
+  final e = WidgetsBinding.instance.lifecycleState;
+  return e == null || e == AppLifecycleState.resumed || e == AppLifecycleState.inactive;
+}
+
 void ponerLigero(bool si) {
   modoLigero.value = si;
   SharedPreferences.getInstance()

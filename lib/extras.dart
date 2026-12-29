@@ -29,7 +29,9 @@ class _BarraSolicitudState extends State<BarraSolicitud> {
   void initState() {
     super.initState();
     revisar();
-    reloj = Timer.periodic(const Duration(seconds: 20), (_) => revisar());
+    reloj = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (appActiva()) revisar();
+    });
   }
 
   @override
