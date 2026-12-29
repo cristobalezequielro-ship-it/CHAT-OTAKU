@@ -44,7 +44,7 @@ jobs:
         run: |
           export CLAVE_ALMACEN=$(printf %s "$CLAVE_ALMACEN" | tr -d ' \r\n\t')
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in firma/llave.jks.enc -out "$RUNNER_TEMP/llave.jks" -pass env:CLAVE_ALMACEN
-          jarsigner -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -keypass:env CLAVE_ALMACEN build/app/outputs/bundle/release/app-release.aab chatotaku
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$RUNNER_TEMP/llave.jks" -storepass:env CLAVE_ALMACEN -keypass:env CLAVE_ALMACEN build/app/outputs/bundle/release/app-release.aab chatotaku
           jarsigner -verify build/app/outputs/bundle/release/app-release.aab | head -2
           rm -f "$RUNNER_TEMP/llave.jks"
       - uses: actions/upload-artifact@v4
