@@ -11,6 +11,7 @@ import 'chat.dart';
 import 'actualizar.dart';
 import 'configuracion.dart';
 import 'aviso_pv.dart';
+import 'migrar_play.dart';
 import 'estilo.dart';
 import 'perfil.dart';
 
@@ -226,7 +227,10 @@ class _PrincipalState extends State<Principal> with WidgetsBindingObserver {
     buscarActualizacion();
     registrarDispositivo();
     iniciarNotificaciones();
-    WidgetsBinding.instance.addPostFrameCallback((_) => mostrarAdvertencias(context));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await mostrarAdvertencias(context);
+      if (mounted) await avisoMigrarPlay(context);
+    });
     latir();
     latido = Timer.periodic(const Duration(seconds: 75), (_) => latir());
     entregas = db

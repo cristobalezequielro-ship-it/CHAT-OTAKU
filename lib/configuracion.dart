@@ -11,6 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 const direccionConfiguracion =
     'https://cristobalezequielro-ship-it.github.io/CHAT-OTAKU/config.json';
 
+/// Si es verdadero, la versión de GitHub muestra el letrero "pásate a Google Play"
+final migrarPlay = ValueNotifier<bool>(false);
+
 class Configuracion {
   const Configuracion(this.url, this.clave, this.mantenimiento);
   final String url;
@@ -46,6 +49,7 @@ Future<Configuracion> cargarConfiguracion(
         await prefs?.setString('cfg_clave', clave);
       }
       mantenimiento = (json['mantenimiento'] as String? ?? '').trim();
+      migrarPlay.value = json['migrar_play'] == true;
     }
   } catch (_) {
     // sin internet o sin archivo: se usa lo último que funcionó
