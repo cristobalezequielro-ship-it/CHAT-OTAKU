@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -691,7 +692,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
             const SizedBox(height: 4),
             Text(
                 suyo
-                    ? '¡Ya es tuyo! Dale Guardar para ponértelo.'
+                    ? '¡Ya es tuyo! Toca el botón Guardar cambios para ponértelo.'
                     : 'Vista previa: lo estás viendo en tu perfil. Solo se guarda si lo desbloqueas.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: gris)),
@@ -782,16 +783,43 @@ class _EditarPerfilState extends State<EditarPerfil> {
   bool fallo = false;
   bool guardando = false;
   bool subiendo = false;
+  bool recienGuardado = false;
+  String _base = '';
+  Timer? _relojGuardado;
+
+  String firma() => [
+        nombre.text.trim(),
+        descripcion.text.trim(),
+        genero,
+        pais,
+        temaPerfil,
+        marco,
+        privados,
+        animacion,
+        tono,
+        comentarios,
+        recibos,
+        nacimiento?.toIso8601String(),
+      ].join('|');
+
+  bool get hayCambios => nuevo || firma() != _base;
 
   @override
   void initState() {
     super.initState();
+    nombre.addListener(_cambioTexto);
+    descripcion.addListener(_cambioTexto);
     cargar();
+  }
+
+  void _cambioTexto() {
+    if (mounted && !cargando) setState(() {});
   }
 
   @override
   void dispose() {
     quitarTemaTemporal('editar');
+    _relojGuardado?.cancel();
     nombre.dispose();
     descripcion.dispose();
     super.dispose();
@@ -835,6 +863,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
     } catch (e) {
       fallo = true;
     }
+    _base = firma();
     if (mounted) setState(() => cargando = false);
   }
 
@@ -923,7 +952,14 @@ class _EditarPerfilState extends State<EditarPerfil> {
       } else {
         await db.from('perfiles').update(datos).eq('id', widget.usuario.id);
       }
-      if (mounted) avisar(context, 'Guardado');
+      _base = firma();
+      if (mounted) {
+        setState(() => recienGuardado = true);
+        _relojGuardado?.cancel();
+        _relojGuardado = Timer(const Duration(milliseconds: 1800), () {
+          if (mounted) setState(() => recienGuardado = false);
+        });
+      }
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
     }
@@ -1223,17 +1259,83 @@ class _EditarPerfilState extends State<EditarPerfil> {
           ),
       ]),
       const SizedBox(height: 16),
-      Boton('Guardar', guardando ? null : guardar),
-      const SizedBox(height: 16),
       Text('v$version',
           textAlign: TextAlign.center,
           style: TextStyle(color: gris, fontSize: 12)),
+      const SizedBox(height: 90),
     ]);
+  }
+
+  /// Botón flotante: te sigue mientras hay cambios; al guardar se pone verde con palomita
+  Widget botonGuardar() {
+    final visible = !cargando && !fallo && (hayCambios || recienGuardado || guardando);
+    final verde = recienGuardado && !guardando;
+    final color = verde ? const Color(0xFF2EAD5B) : morado;
+    final texto = guardando
+        ? 'Guardando...'
+        : verde
+            ? '¡Guardado!'
+            : nuevo
+                ? 'Crear perfil'
+                : 'Guardar cambios';
+    return AnimatedSlide(
+      offset: visible ? Offset.zero : const Offset(0, 2),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutBack,
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 200),
+        child: IgnorePointer(
+          ignoring: !visible || guardando || verde,
+          child: GestureDetector(
+            onTap: guardar,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 15),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(30),
+                boxShadow: [
+                  BoxShadow(
+                      color: color.withOpacity(0.55),
+                      blurRadius: 18,
+                      spreadRadius: 1,
+                      offset: const Offset(0, 5)),
+                ],
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: guardando
+                      ? const SizedBox(
+                          key: ValueKey('g'),
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2.4, color: Colors.white))
+                      : Icon(verde ? Icons.check_circle : Icons.save_rounded,
+                          key: ValueKey(verde), color: Colors.white, size: 22),
+                ),
+                const SizedBox(width: 10),
+                Text(texto,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: botonGuardar(),
       appBar: barra('Editar perfil'),
       body: cargando
           ? const Center(child: CircularProgressIndicator())
