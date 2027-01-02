@@ -1,7 +1,7 @@
 -- ===== version 36: estilos de perfil (temas) tambien se desbloquean =====
 -- Se puede pegar mas de una vez.
 alter table public.adorno_catalogo drop constraint if exists adorno_catalogo_tipo_check;
-alter table public.adorno_catalogo add constraint adorno_catalogo_tipo_check check (tipo in ('anim', 'marco', 'tema'));
+alter table public.adorno_catalogo add constraint adorno_catalogo_tipo_check check (tipo in ('anim', 'marco', 'tema', 'nombre', 'burbuja'));
 
 insert into public.adorno_catalogo (clave, tipo, nivel, anuncios, monedas, gemas)
 select 'tema:' || k, 'tema', n,

@@ -21,6 +21,7 @@ import 'intercambio.dart';
 import 'musica.dart';
 import 'notas.dart';
 import 'retos.dart';
+import 'fx_texto.dart';
 import 'perfil.dart';
 import 'stickers.dart';
 
@@ -767,7 +768,10 @@ class _ConversacionState extends State<Conversacion>
       onLongPress: () => opciones(m),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ancho),
-        child: CustomPaint(
+        child: burbujaFxWidget(
+            (privado || esGrupo) ? 'ninguno' : (m['burbuja_fx'] as String? ?? 'ninguno'),
+            color,
+            CustomPaint(
           painter: _PintorMensaje(color, mio, estilo),
           child: Padding(
             padding: relleno,
@@ -776,8 +780,11 @@ class _ConversacionState extends State<Conversacion>
                   mio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
                 if (!mio && !privado)
-                  Text(m['nombre'] as String,
-                      style: titulo(14).copyWith(color: color)),
+                  (!esGrupo && (m['nombre_fx'] ?? 'ninguno') != 'ninguno')
+                      ? NombreFx(m['nombre'] as String,
+                          titulo(14).copyWith(color: color), m['nombre_fx'] as String)
+                      : Text(m['nombre'] as String,
+                          style: titulo(14).copyWith(color: color)),
                 if (!mio && !privado && !esGrupo && actividades[autor] != null)
                   Text('🎮 ${actividades[autor]}',
                       style: TextStyle(color: gris, fontSize: 11)),
@@ -854,6 +861,7 @@ class _ConversacionState extends State<Conversacion>
               ],
             ),
           ),
+        ),
         ),
       ),
     );

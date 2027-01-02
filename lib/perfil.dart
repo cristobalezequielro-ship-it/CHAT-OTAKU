@@ -24,6 +24,7 @@ import 'muro.dart';
 import 'mundo.dart';
 import 'notificaciones.dart';
 import 'notas.dart';
+import 'fx_texto.dart';
 import 'paises.dart';
 import 'privados.dart';
 import 'recortar.dart';
@@ -668,6 +669,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
     } catch (_) {}
   }
 
+  String nombreFx = 'ninguno', burbujaFx = 'ninguno';
+  String origNombreFx = 'ninguno', origBurbujaFx = 'ninguno';
   String origAnim = 'ninguna', origMarco = 'ninguno';
   String? origTema;
 
@@ -822,6 +825,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         pais,
         temaPerfil,
         marco,
+        nombreFx,
+        burbujaFx,
         privados,
         animacion,
         tono,
@@ -883,6 +888,10 @@ class _EditarPerfilState extends State<EditarPerfil> {
         rutaFoto = fila['foto'] as String?;
         marco = fila['marco'] as String? ?? 'ninguno';
         origMarco = marco;
+        nombreFx = fila['nombre_fx'] as String? ?? 'ninguno';
+        burbujaFx = fila['burbuja_fx'] as String? ?? 'ninguno';
+        origNombreFx = nombreFx;
+        origBurbujaFx = burbujaFx;
         privados = fila['privados'] as bool? ?? true;
         fondo = fila['fondo'] as String?;
         animacion = fila['animacion'] as String? ?? 'ninguna';
@@ -968,6 +977,8 @@ class _EditarPerfilState extends State<EditarPerfil> {
         // lo que solo estás probando (sin desbloquear) no se guarda
         'tema_perfil': temaPerfil == null || tengo('tema:$temaPerfil') ? temaPerfil : origTema,
         'marco': tengo('marco:$marco') ? marco : origMarco,
+        'nombre_fx': tengo('nombre:$nombreFx') ? nombreFx : origNombreFx,
+        'burbuja_fx': tengo('burbuja:$burbujaFx') ? burbujaFx : origBurbujaFx,
         'privados': privados,
         'animacion': tengo('anim:$animacion') ? animacion : origAnim,
         'color_animacion': tono,
@@ -1275,6 +1286,54 @@ class _EditarPerfilState extends State<EditarPerfil> {
                 Text(m, style: TextStyle(fontSize: 11, color: gris)),
               ]),
             ),
+          ),
+      ]),
+      const SizedBox(height: 16),
+      Text('Tu nombre en el chat general', style: titulo(18)),
+      Text('Así se ve tu nombre y tu burbuja cuando escribes en el chat general.',
+          style: TextStyle(color: gris, fontSize: 12)),
+      const SizedBox(height: 8),
+      Center(
+        child: burbujaFxWidget(
+          burbujaFx,
+          color,
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            decoration: BoxDecoration(
+                color: color.withOpacity(0.14),
+                borderRadius: BorderRadius.circular(16)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              NombreFx(nombre.text.trim().isEmpty ? 'Tu nombre' : nombre.text.trim(),
+                  titulo(15).copyWith(color: color), nombreFx),
+              Text('¡Hola a todos!', style: TextStyle(color: plata)),
+            ]),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text('Nombre', style: TextStyle(color: gris)),
+      Wrap(spacing: 8, children: [
+        for (final n in nombresFx.entries)
+          ChoiceChip(
+            avatar: tengo('nombre:${n.key}') ? null : const Icon(Icons.lock, size: 14),
+            label: Text(n.value),
+            selected: nombreFx == n.key,
+            onSelected: (_) => tengo('nombre:${n.key}')
+                ? setState(() => nombreFx = n.key)
+                : bloqueado('nombre:${n.key}', 'Nombre ${n.value}', () => setState(() => nombreFx = n.key)),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      Text('Burbuja', style: TextStyle(color: gris)),
+      Wrap(spacing: 8, children: [
+        for (final n in burbujasFx.entries)
+          ChoiceChip(
+            avatar: tengo('burbuja:${n.key}') ? null : const Icon(Icons.lock, size: 14),
+            label: Text(n.value),
+            selected: burbujaFx == n.key,
+            onSelected: (_) => tengo('burbuja:${n.key}')
+                ? setState(() => burbujaFx = n.key)
+                : bloqueado('burbuja:${n.key}', 'Burbuja ${n.value}', () => setState(() => burbujaFx = n.key)),
           ),
       ]),
       const SizedBox(height: 16),
