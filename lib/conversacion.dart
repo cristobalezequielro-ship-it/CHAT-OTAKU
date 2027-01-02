@@ -20,6 +20,7 @@ import 'extras.dart';
 import 'intercambio.dart';
 import 'musica.dart';
 import 'notas.dart';
+import 'retos.dart';
 import 'perfil.dart';
 import 'stickers.dart';
 
@@ -941,6 +942,7 @@ class _ConversacionState extends State<Conversacion>
       ),
       if (privado) BarraSolicitud(otro: widget.otro!),
       if (privado) BarraIntercambio(otro: widget.otro!),
+      if (!privado && !esGrupo) FranjaRetos(usuario: widget.usuario),
       Expanded(child: lista()),
       if (cita != null)
         ListTile(
