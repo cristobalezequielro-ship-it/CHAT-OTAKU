@@ -758,12 +758,17 @@ class _PantallaMundoState extends State<PantallaMundo> {
   Future<void> reclamar() => hacer(() async {
         final n = await db.rpc('reclamar_diario') as int;
         if (!mounted) return;
-        avisar(context, '¡Ganaste $n monedas!');
+        avisar(
+            context,
+            n > 100
+                ? '🔥 ¡Racha larga! Ganaste $n monedas con tu bono'
+                : '¡Ganaste $n monedas!');
+        final base = n > 100 ? 100 : n; // los días con bono siempre son de premio base 100
         final doble = await showDialog<bool>(
           context: context,
           builder: (d) => AlertDialog(
             title: const Text('¿Duplicar tu premio?'),
-            content: Text('Mira 1 anuncio y gana otras $n monedas.'),
+            content: Text('Mira 1 anuncio y gana otras $base monedas.'),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(d, false),
