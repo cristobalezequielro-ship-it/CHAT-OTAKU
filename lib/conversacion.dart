@@ -258,6 +258,41 @@ class _ConversacionState extends State<Conversacion>
     return bien;
   }
 
+  /// Manda un texto repetido que "cubre" el mensaje (como en las apps de antes)
+  Future<void> decorar() async {
+    final campo = TextEditingController();
+    final base = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Decorar'),
+        content: TextField(
+          controller: campo,
+          autofocus: true,
+          maxLength: 10,
+          decoration: const InputDecoration(
+              hintText: 'Ej: ✦ o uwu o ❤', helperText: 'Se repite para llenar el mensaje'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, campo.text.trim()),
+              child: const Text('Enviar')),
+        ],
+      ),
+    );
+    campo.dispose();
+    if (base == null || base.isEmpty || !mounted) return;
+    final renglones = <String>[];
+    for (var i = 0; i < 4; i++) {
+      var linea = '';
+      while (linea.length < 24) {
+        linea += '$base ';
+      }
+      renglones.add(linea.trim());
+    }
+    await insertar({'texto': renglones.join('\n')});
+  }
+
   Future<void> enviar() async {
     final mensaje = texto.text.trim();
     if (mensaje.isEmpty) return;
@@ -1010,6 +1045,12 @@ class _ConversacionState extends State<Conversacion>
                 onPressed: enviando ? null : compartirMusica,
                 icon: Icon(Icons.music_note_outlined, color: gris),
               ),
+            IconButton(
+              tooltip: 'Decorar',
+              visualDensity: VisualDensity.compact,
+              onPressed: enviando ? null : decorar,
+              icon: Icon(Icons.auto_awesome_outlined, color: gris),
+            ),
             if (privado && !esGrupo) BotonUnaVez(otro: widget.otro!),
             if (!esGrupo)
               IconButton(
@@ -1307,6 +1348,22 @@ class _ArchivoPrivadoState extends State<ArchivoPrivado> {
 }
 
 /// Texto que se corta a 8 renglones, con "Ver más" para leerlo completo
+/// Las @menciones se ven resaltadas
+TextSpan menciones(String texto, TextStyle estilo) {
+  final regla = RegExp(r'@[\p{L}\p{N}_]{2,24}', unicode: true);
+  final partes = <InlineSpan>[];
+  var desde = 0;
+  for (final m in regla.allMatches(texto)) {
+    if (m.start > desde) partes.add(TextSpan(text: texto.substring(desde, m.start)));
+    partes.add(TextSpan(
+        text: m.group(0),
+        style: TextStyle(color: tema.acento, fontWeight: FontWeight.bold)));
+    desde = m.end;
+  }
+  if (desde < texto.length) partes.add(TextSpan(text: texto.substring(desde)));
+  return TextSpan(style: estilo, children: partes);
+}
+
 class TextoLargo extends StatefulWidget {
   const TextoLargo(this.texto, this.estilo, {super.key});
   final String texto;
@@ -1332,7 +1389,7 @@ class _TextoLargoState extends State<TextoLargo> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(widget.texto,
+          Text.rich(menciones(widget.texto, widget.estilo),
               maxLines: abierto || !largo ? null : 8,
               overflow: abierto || !largo
                   ? TextOverflow.visible

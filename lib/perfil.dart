@@ -380,6 +380,7 @@ class _VerPerfilState extends State<VerPerfil> {
                   textAlign: TextAlign.center,
                   style: titulo(16).copyWith(color: plata)),
             ],
+            GustosPerfil(key: ValueKey('gus$vez${widget.id}'), id: widget.id),
             InsigniasPerfil(key: ValueKey('ins$vez${widget.id}'), id: widget.id),
             MascotaPerfil(
                 key: ValueKey('mascota$vez${widget.id}'),
@@ -612,6 +613,7 @@ class EditarPerfil extends StatefulWidget {
 class _EditarPerfilState extends State<EditarPerfil> {
   final nombre = TextEditingController();
   final descripcion = TextEditingController();
+  final gustos = TextEditingController();
   String genero = 'Prefiero no decir';
   String? pais;
   String? temaPerfil;
@@ -790,6 +792,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
   String firma() => [
         nombre.text.trim(),
         descripcion.text.trim(),
+        gustos.text.trim(),
         genero,
         pais,
         temaPerfil,
@@ -809,6 +812,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
     super.initState();
     nombre.addListener(_cambioTexto);
     descripcion.addListener(_cambioTexto);
+    gustos.addListener(_cambioTexto);
     cargar();
   }
 
@@ -822,6 +826,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
     _relojGuardado?.cancel();
     nombre.dispose();
     descripcion.dispose();
+    gustos.dispose();
     super.dispose();
   }
 
@@ -844,6 +849,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
         nacimiento = DateTime.parse(fila['nacimiento'] as String);
         color = colorDe(fila['color'] as num);
         descripcion.text = fila['descripcion'] as String? ?? '';
+        gustos.text = fila['gustos'] as String? ?? '';
         genero = fila['genero'] as String? ?? genero;
         pais = fila['pais'] as String?;
         temaPerfil = fila['tema_perfil'] as String?;
@@ -931,6 +937,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
       final datos = {
         'nombre': nombre.text.trim(),
         'descripcion': descripcion.text.trim(),
+        'gustos': gustos.text.trim(),
         'genero': genero,
         'pais': pais,
         // lo que solo estás probando (sin desbloquear) no se guarda
@@ -1083,6 +1090,14 @@ class _EditarPerfilState extends State<EditarPerfil> {
         maxLength: 200,
         maxLines: 3,
         decoration: const InputDecoration(labelText: 'Descripción'),
+      ),
+      TextField(
+        controller: gustos,
+        maxLength: 100,
+        decoration: const InputDecoration(
+            labelText: 'Gustos musicales',
+            hintText: 'Ej: Yoasobi, openings, lo-fi',
+            prefixIcon: Icon(Icons.music_note)),
       ),
       Text('Género', style: TextStyle(color: gris)),
       const SizedBox(height: 8),
@@ -1345,6 +1360,49 @@ class _EditarPerfilState extends State<EditarPerfil> {
                       onPressed: cargar,
                       child: const Text('No se pudo cargar. Reintentar')))
               : formulario(),
+    );
+  }
+}
+
+
+/// "Gustos musicales" en el perfil de alguien
+class GustosPerfil extends StatefulWidget {
+  const GustosPerfil({super.key, required this.id});
+  final String id;
+
+  @override
+  State<GustosPerfil> createState() => _GustosPerfilState();
+}
+
+class _GustosPerfilState extends State<GustosPerfil> {
+  String texto = '';
+
+  @override
+  void initState() {
+    super.initState();
+    cargar();
+  }
+
+  Future<void> cargar() async {
+    try {
+      final r = await db.rpc('ver_gustos', params: {'u': widget.id});
+      if (mounted) setState(() => texto = (r as String?) ?? '');
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (texto.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Icon(Icons.music_note, size: 16, color: morado),
+        const SizedBox(width: 6),
+        Flexible(
+            child: Text(texto,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: gris, fontSize: 14))),
+      ]),
     );
   }
 }

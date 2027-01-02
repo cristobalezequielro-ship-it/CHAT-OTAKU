@@ -528,6 +528,13 @@ class _PantallaMundoState extends State<PantallaMundo> {
         }
       }
     } catch (_) {}
+    try {
+      final pm = await db.rpc('reclamar_premio_mensajes') as int;
+      if (pm > 0 && mounted) {
+        avisar(context,
+            '💬 ¡Premio por ser de los más activos del chat la semana pasada: $pm monedas!');
+      }
+    } catch (_) {}
     await regaloBeta();
     await avisoTop();
     await cargar();
@@ -550,7 +557,9 @@ class _PantallaMundoState extends State<PantallaMundo> {
           content: const Text(
               'Los 3 mejores de los minijuegos ganan cada lunes:\n\n'
               '🥇 300 monedas + 3 gemas\n🥈 200 monedas\n🥉 100 monedas\n\n'
-              'Se ve en la sección Juegos, en «Top de la semana».'),
+              'Se ve en la sección Juegos, en «Top de la semana».\n\n'
+              '💬 También los 3 que más participaron en el chat general ganan '
+              '150, 100 y 50 monedas (cuenta escribir en minutos distintos, el spam no cuenta).'),
           actions: [
             FilledButton(onPressed: () => Navigator.pop(d), child: const Text('¡A jugar!'))
           ],
