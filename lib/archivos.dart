@@ -53,6 +53,7 @@ class _MiniaturaState extends State<Miniatura> {
   String? url;
   VideoPlayerController? control;
   bool fallo = false;
+  String motivo = '';
 
   @override
   void initState() {
@@ -78,16 +79,48 @@ class _MiniaturaState extends State<Miniatura> {
       }
       if (mounted) setState(() => url = direccion);
     } catch (e) {
-      if (mounted) setState(() => fallo = true);
+      final t = e.toString();
+      if (mounted) {
+        setState(() {
+          fallo = true;
+          motivo = t.length > 70 ? t.substring(0, 70) : t;
+        });
+      }
     }
   }
 
+  void reintentar() {
+    _firmadas.remove('${widget.bucket}/${widget.ruta}');
+    setState(() {
+      fallo = false;
+      url = null;
+      motivo = '';
+    });
+    cargar();
+  }
+
+  Widget roto() => GestureDetector(
+        onTap: reintentar,
+        child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.broken_image, color: gris),
+          const SizedBox(height: 4),
+          Text('Toca para reintentar',
+              style: TextStyle(color: gris, fontSize: 11)),
+          if (motivo.isNotEmpty)
+            Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text(motivo,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: gris, fontSize: 9))),
+        ])),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final espera = Center(
-        child: fallo
-            ? Icon(Icons.broken_image, color: gris)
-            : const CircularProgressIndicator(strokeWidth: 2));
+    final espera = fallo
+        ? roto()
+        : const Center(child: CircularProgressIndicator(strokeWidth: 2));
     final guardada = recientes[widget.ruta];
     if (!widget.video) {
       if (guardada != null) {
@@ -99,8 +132,11 @@ class _MiniaturaState extends State<Miniatura> {
           fit: BoxFit.cover,
           gaplessPlayback: true,
           frameBuilder: suave,
-          errorBuilder: (_, __, ___) =>
-              Icon(Icons.broken_image, color: gris));
+          errorBuilder: (_, e, ___) {
+            final t = e.toString();
+            motivo = t.length > 70 ? t.substring(0, 70) : t;
+            return roto();
+          });
     }
     final c = control;
     return Stack(fit: StackFit.expand, children: [
