@@ -291,7 +291,10 @@ class _InfoGrupoState extends State<InfoGrupo> {
 
   Future<void> agregar() async {
     final r = await abrir<Map<String, dynamic>>(context,
-        const ElegirPersonas(titulo: 'Agregar al grupo', boton: 'Agregar'));
+        ElegirPersonas(
+            titulo: 'Agregar al grupo',
+            boton: 'Agregar',
+            excluir: {for (final m in miembros) m['usuario'] as String}));
     final ids = (r?['ids'] as List?)?.cast<String>() ?? [];
     if (ids.isEmpty) return;
     await accion(() async {

@@ -117,7 +117,9 @@ class ElegirPersonas extends StatefulWidget {
       {super.key,
       required this.titulo,
       required this.boton,
-      this.pedirNombre = false});
+      this.pedirNombre = false,
+      this.excluir = const {}});
+  final Set<String> excluir;
   final String titulo;
   final String boton;
   final bool pedirNombre;
@@ -190,7 +192,10 @@ class _ElegirPersonasState extends State<ElegirPersonas> {
   @override
   Widget build(BuildContext context) {
     final buscando = campo.text.trim().length >= 2;
-    final lista = buscando ? encontrados : contactos;
+    final lista = [
+      for (final p in (buscando ? encontrados : contactos))
+        if (!widget.excluir.contains(p['id'])) p
+    ];
     return Scaffold(
       appBar: barra(widget.titulo),
       body: Column(children: [

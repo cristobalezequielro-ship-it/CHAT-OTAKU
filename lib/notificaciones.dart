@@ -28,7 +28,7 @@ Future<void> iniciarNotificaciones() async {
     final permiso = await fcm.requestPermission();
     if (permiso.authorizationStatus == AuthorizationStatus.denied) {
       estadoNotificaciones.value =
-          'Sin permiso. Actívalo en Ajustes del celular > Apps > Chat Otaku > Notificaciones';
+          'Sin permiso. Actívalo en Ajustes del celular > Apps > Chat Anime > Notificaciones';
       return;
     }
     _listo = true;

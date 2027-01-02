@@ -577,6 +577,20 @@ class _ConversacionState extends State<Conversacion>
                 responder(m);
               },
             ),
+          if (m['borrado'] != true &&
+              m['tipo'] == null &&
+              m['sticker'] == null &&
+              ((m['texto'] as String?)?.isNotEmpty ?? false))
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copiar'),
+              onTap: () async {
+                Navigator.pop(hoja);
+                await Clipboard.setData(
+                    ClipboardData(text: m['texto'] as String));
+                if (mounted) avisar(context, 'Copiado');
+              },
+            ),
           if (!mio &&
               !sistema &&
               m['borrado'] != true &&

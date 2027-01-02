@@ -33,7 +33,7 @@ jobs:
                       </intent-filter>
                   </activity>''', 1)
           assert 'flutter_deeplinking_enabled' in s and 'com.chatotaku.app' in s
-          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Otaku"')
+          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Anime"')
           open(p, 'w').write(s)
           PY
           cp -r icono/mipmap-* android/app/src/main/res/
@@ -66,4 +66,4 @@ jobs:
           NOTAS: ${{ github.event.head_commit.message }}
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk "chat-otaku-v0.1.${{ github.run_number }}.apk"
-          gh release create "v0.1.${{ github.run_number }}" "chat-otaku-v0.1.${{ github.run_number }}.apk" --title "Chat Otaku v0.1.${{ github.run_number }}" --notes "${NOTAS:-Versión de prueba}"
+          gh release create "v0.1.${{ github.run_number }}" "chat-otaku-v0.1.${{ github.run_number }}.apk" --title "Chat Anime v0.1.${{ github.run_number }}" --notes "${NOTAS:-Versión de prueba}"

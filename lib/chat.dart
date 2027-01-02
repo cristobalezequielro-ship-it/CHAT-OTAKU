@@ -176,7 +176,7 @@ class _ChatState extends State<Chat> {
             onTap: () async {
               Navigator.pop(hoja);
               await Clipboard.setData(ClipboardData(
-                  text: 'Descarga Chat Otaku, el chat para otakus: ' +
+                  text: 'Descarga Chat Anime, el chat para otakus: ' +
                       (esPlay
                           ? 'https://play.google.com/store/apps/details?id=com.chatotaku.chat_otaku'
                           : 'https://github.com/cristobalezequielro-ship-it/CHAT-OTAKU/releases/latest')));

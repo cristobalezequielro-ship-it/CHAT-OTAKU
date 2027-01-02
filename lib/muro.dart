@@ -8,6 +8,15 @@ import 'estilo.dart';
 import 'main.dart';
 import 'perfil.dart';
 
+String _cuando(String iso) {
+  final f = DateTime.parse(iso).toLocal();
+  final h = f.hour.toString().padLeft(2, '0');
+  final m = f.minute.toString().padLeft(2, '0');
+  final hoy = DateTime.now();
+  final esHoy = f.year == hoy.year && f.month == hoy.month && f.day == hoy.day;
+  return esHoy ? '$h:$m' : '${f.day}/${f.month} $h:$m';
+}
+
 class TituloSeccion extends StatelessWidget {
   const TituloSeccion(this.texto, {super.key, this.accion});
   final String texto;
@@ -371,8 +380,10 @@ class _ComentariosState extends State<Comentarios> {
           .from('comentarios_perfil')
           .insert({'perfil': widget.perfil, 'texto': valor});
       texto.clear();
-      const palabrasStar = {'star', 'stars', '⭐', '⭐️', 'estrella'};
-      if (!mio && palabrasStar.contains(valor.toLowerCase())) {
+      final quiereStar = RegExp(r'(\b(stars?|estrellas?)\b|⭐)',
+              caseSensitive: false, unicode: true)
+          .hasMatch(valor);
+      if (!mio && quiereStar) {
         widget.alEstrella?.call();
       }
       await cargar();
@@ -385,6 +396,31 @@ class _ComentariosState extends State<Comentarios> {
   Future<void> borrar(int id) async {
     try {
       await db.from('comentarios_perfil').delete().eq('id', id);
+      await cargar();
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
+
+  Future<void> borrarTodo() async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Borrar todos los comentarios de tu muro?'),
+        content: const Text('No se puede deshacer.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Borrar todo')),
+        ],
+      ),
+    );
+    if (si != true) return;
+    try {
+      await db.from('comentarios_perfil').delete().eq('perfil', widget.perfil);
       await cargar();
     } catch (e) {
       if (mounted) avisar(context, textoError(e));
@@ -414,7 +450,10 @@ class _ComentariosState extends State<Comentarios> {
   @override
   Widget build(BuildContext context) {
     return Column(children: [
-      const TituloSeccion('Comentarios'),
+      TituloSeccion('Comentarios',
+          accion: mio && lista.isNotEmpty
+              ? TextButton(onPressed: borrarTodo, child: const Text('Borrar todo'))
+              : null),
       if (widget.permitidos || mio)
         Row(children: [
           Expanded(
@@ -447,8 +486,13 @@ class _ComentariosState extends State<Comentarios> {
           ),
           title: Text(c['nombre'] as String,
               style: titulo(15).copyWith(color: colorDe(c['color'] as num))),
-          subtitle: Text(c['texto'] as String,
-              style: TextStyle(color: (c['oculto'] as bool) ? gris : plata)),
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(c['texto'] as String,
+                style: TextStyle(color: (c['oculto'] as bool) ? gris : plata)),
+            if (c['creado'] is String)
+              Text(_cuando(c['creado'] as String),
+                  style: TextStyle(color: gris, fontSize: 11)),
+          ]),
           onLongPress: c['autor'] == widget.usuario.id
               ? null
               : () => reportar((c['id'] as num).toInt()),

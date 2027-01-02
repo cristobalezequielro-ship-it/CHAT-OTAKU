@@ -79,7 +79,7 @@ class PantallaMantenimiento extends StatelessWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.build_circle_outlined, size: 64),
                 const SizedBox(height: 16),
-                const Text('Chat Otaku está en mantenimiento',
+                const Text('Chat Anime está en mantenimiento',
                     textAlign: TextAlign.center,
                     style:
                         TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),

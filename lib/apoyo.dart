@@ -27,7 +27,7 @@ class Apoyo extends StatelessWidget {
             textAlign: TextAlign.center, style: titulo(26)),
         const SizedBox(height: 10),
         Text(
-            'Chat Otaku es un proyecto hecho por una sola persona. Con esos '
+            'Chat Anime es un proyecto hecho por una sola persona. Con esos '
             '25 dólares se abre la cuenta de desarrollador para poder '
             'publicar la app y que más gente la use. Cualquier ayuda sirve, '
             'y si no puedes, compartirla ya es mucho. ¡Gracias!',

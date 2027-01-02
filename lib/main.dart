@@ -112,7 +112,7 @@ class App extends StatelessWidget {
 
   Widget app(Tema actual) {
     return MaterialApp(
-      title: 'Chat Otaku',
+      title: 'Chat Anime',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: actual.claro ? Brightness.light : Brightness.dark,
@@ -178,7 +178,7 @@ class Inicio extends StatelessWidget {
               child: Column(children: [
                 const LogoTribal(lado: 270),
                 const SizedBox(height: 16),
-                Text('Chat Otaku', style: titulo(38)),
+                Text('Chat Anime', style: titulo(38)),
                 const SizedBox(height: 6),
                 Text('radio · chat · anime',
                     style: TextStyle(color: gris, letterSpacing: 4)),

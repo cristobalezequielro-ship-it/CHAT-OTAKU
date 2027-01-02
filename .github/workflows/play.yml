@@ -32,7 +32,7 @@ jobs:
                       </intent-filter>
                   </activity>''', 1)
           assert 'flutter_deeplinking_enabled' in s and 'com.chatotaku.app' in s
-          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Otaku"')
+          s = s.replace('android:label="chat_otaku"', 'android:label="Chat Anime"')
           open(p, 'w').write(s)
           PY
           cp -r icono/mipmap-* android/app/src/main/res/
