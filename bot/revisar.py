@@ -1,5 +1,5 @@
 """
-Bot revisor de imágenes de Chat Otaku (corre en TU PC).
+Bot revisor de imágenes de Chat Anime (corre en TU PC).
 
 - Mira stickers, fotos del muro y fotos del chat general que esperan aprobación.
 - Si una imagen es CLARAMENTE limpia, la aprueba sola.

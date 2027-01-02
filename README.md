@@ -1,2 +1,2 @@
 # CHAT-OTAKU
-apk chat otaku radio
+apk Chat Anime

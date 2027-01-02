@@ -1,4 +1,4 @@
-# Proyecto: Chat Otaku
+# Proyecto: Chat Anime
 Qué hace: app Android de chat para fans del anime y la cultura otaku: chat general, privados, grupos, perfiles personalizables (fondo, animaciones, marcos), diario con contraseña, stickers propios, música compartida, comentarios, fotos y videos en el perfil.
 Usuario objetivo: jóvenes otakus hispanohablantes (México). Hay menores de edad, por eso hay reglas de seguridad estrictas (ver abajo).
 

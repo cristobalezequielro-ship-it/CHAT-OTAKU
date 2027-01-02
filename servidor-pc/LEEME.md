@@ -1,4 +1,4 @@
-# Servidor de Chat Otaku en tu PC (paso a paso)
+# Servidor de Chat Anime en tu PC (paso a paso)
 
 **Reglas:** (1) Nunca me mandes contraseñas ni llaves: ni la de la base, ni `.env`, ni el secreto de los webhooks, ni el JSON de Firebase. (2) Si un paso falla, mándame captura del error (con las contraseñas tapadas). (3) Hazlos en orden. (4) Tu PC debe estar **prendida y con internet** mientras la app esté en uso: apaga la suspensión (Configuración de Windows > Sistema > Inicio/apagado y suspensión > "Nunca").
 

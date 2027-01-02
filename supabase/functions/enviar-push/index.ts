@@ -111,7 +111,7 @@ Deno.serve(async (req) => {
     const acceso = await tokenGoogle();
     let alguno = false;
     for (const { token } of tokens) {
-      if (await mandar(token, acceso, quien?.nombre ?? "Chat Otaku", cuerpo, "p-" + record.id)) alguno = true;
+      if (await mandar(token, acceso, quien?.nombre ?? "Chat Anime", cuerpo, "p-" + record.id)) alguno = true;
     }
     // si el aviso llegó al celular, el mensaje cuenta como "entregado" (segunda palomita)
     if (alguno && record.id) await supabase.from("privados").update({ entregado: true }).eq("id", record.id);
