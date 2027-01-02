@@ -26,6 +26,7 @@ class _ListaPrivadosState extends State<ListaPrivados>
   List<Map<String, dynamic>> grupos = [];
   Map<String, String> estados = {};
   Set<String> silenciados = {};
+  Set<String> amigos = {};
   StreamSubscription<List<Map<String, dynamic>>>? cambiosGrupos;
   bool fallo = false;
 
@@ -68,12 +69,18 @@ class _ListaPrivadosState extends State<ListaPrivados>
       final losEstados = await cargarEstados(quienes);
       if (!mounted) return;
       silenciados = {for (final f in mudos) f['otro'] as String};
+      amigos = {for (final f in await db.from('mejores_amigos').select('amigo')) f['amigo'] as String};
       estados = losEstados;
       setState(() {
         grupos = [
           for (final f in deGrupos) Map<String, dynamic>.from(f as Map)
         ];
-        chats = [for (final f in filas) Map<String, dynamic>.from(f as Map)];
+        final todos = [for (final f in filas) Map<String, dynamic>.from(f as Map)];
+        // tus mejores amigos salen primero (sin cambiar el orden de los demás)
+        chats = [
+          for (final c in todos) if (amigos.contains(c['otro'])) c,
+          for (final c in todos) if (!amigos.contains(c['otro'])) c,
+        ];
         fallo = false;
       });
     } catch (e) {
@@ -250,7 +257,7 @@ class _ListaPrivadosState extends State<ListaPrivados>
           child: PuntoEstado(estados[c['otro']] ?? 'offline', lado: 10),
         ),
       ]),
-      title: Text(c['nombre'] as String,
+      title: Text('${amigos.contains(c['otro']) ? '💖 ' : ''}${c['nombre']}',
           style: TextStyle(color: color, fontWeight: FontWeight.bold)),
       subtitle: Text(c['ultimo'] as String,
           maxLines: 1,

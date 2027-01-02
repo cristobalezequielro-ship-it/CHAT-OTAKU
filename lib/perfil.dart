@@ -87,6 +87,24 @@ class _VerPerfilState extends State<VerPerfil> {
 
   int vez = 0;
   bool bloqueado = false;
+  bool mejorAmigo = false;
+
+  Future<void> alternarMejorAmigo() async {
+    try {
+      if (mejorAmigo) {
+        await db.from('mejores_amigos').delete().eq('amigo', widget.id);
+      } else {
+        await db.from('mejores_amigos').insert({'amigo': widget.id});
+      }
+      if (mounted) {
+        setState(() => mejorAmigo = !mejorAmigo);
+        avisar(context,
+            mejorAmigo ? '💖 Ahora es tu mejor amigo' : 'Lo quitaste de tus mejores amigos');
+      }
+    } catch (e) {
+      if (mounted) avisar(context, textoError(e));
+    }
+  }
   final disparo = ValueNotifier<int>(0);
 
   Future<void> cargar() async {
@@ -98,6 +116,11 @@ class _VerPerfilState extends State<VerPerfil> {
             .select('bloqueado')
             .eq('bloqueado', widget.id);
         bloqueado = b.isNotEmpty;
+        final ma = await db
+            .from('mejores_amigos')
+            .select('amigo')
+            .eq('amigo', widget.id);
+        mejorAmigo = ma.isNotEmpty;
       }
       final filas =
           await db.rpc('perfil_publico', params: {'u': widget.id}) as List;
@@ -366,6 +389,8 @@ class _VerPerfilState extends State<VerPerfil> {
                                   otro: widget.id,
                                   nombre: nombre,
                                   foto: foto))),
+                      Sello(mejorAmigo ? Icons.favorite : Icons.favorite_border,
+                          mejorAmigo ? 'Mejor amigo' : 'Mejor amigo', alternarMejorAmigo),
                       Sello(Icons.flag, 'Reportar', reportar),
                       bloqueado
                           ? Sello(Icons.lock_open, 'Desbloquear',

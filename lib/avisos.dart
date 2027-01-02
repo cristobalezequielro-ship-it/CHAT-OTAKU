@@ -15,6 +15,8 @@ const textosAviso = {
   'privado': 'te mandó un mensaje privado',
   'diario': 'abrió tu diario',
   'comentario': 'comentó en tu perfil',
+  'mencion': 'te mencionó en el chat general',
+  'amigo': '💖 (tu mejor amigo) escribió en el chat general',
 };
 
 const textosAjuste = {
@@ -24,6 +26,8 @@ const textosAjuste = {
   'descripcion': 'Cuando alguien que sigo cambie su descripción',
   'privado': 'Cuando me manden un mensaje privado',
   'comentario': 'Cuando comenten en mi perfil',
+  'mencion': 'Cuando me mencionen con @',
+  'amigo': 'Cuando un mejor amigo escriba en el chat general',
 };
 
 class Avisos extends StatefulWidget {
