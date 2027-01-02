@@ -92,7 +92,7 @@ class _GaleriaState extends State<Galeria> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
               leading: const Icon(Icons.photo),
-              title: const Text('Foto (máximo 4)'),
+              title: const Text('Foto (máximo 6)'),
               onTap: () => Navigator.pop(hojaMenu, false)),
           ListTile(
               leading: const Icon(Icons.videocam),
